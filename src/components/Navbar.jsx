@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Activity, Menu, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Menu, X } from 'lucide-react';
+import AppLogo from '@/components/AppLogo';
+import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { label: 'Home', to: '/' },
   { label: 'Features', to: '/#features' },
   { label: 'Create Task', to: '/tasks' },
-  { label: 'Team Feed', to: '/feed' },
 ];
 
 export default function Navbar() {
@@ -18,10 +18,8 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-        <Link to="/" className="flex items-center gap-2.5 group">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/20 transition-transform group-hover:scale-105">
-            <Activity aria-hidden="true" className="size-5" />
-          </span>
+        <Link to="/" className="group flex items-center gap-2.5">
+          <AppLogo className="size-10 transition-transform group-hover:scale-105" />
           <div>
             <span className="block text-lg font-bold tracking-tight text-slate-900">
               PulseWorks-AI
@@ -73,18 +71,23 @@ export default function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-2.5 md:flex">
-          <Link to="/login">
-            <Button variant="outline" size="lg" className="border-slate-300 text-slate-700">
-              Login
-            </Button>
+          <Link
+            to="/login"
+            className={cn(
+              buttonVariants({ variant: 'outline', size: 'lg' }),
+              'border-slate-300 text-slate-700'
+            )}
+          >
+            Login
           </Link>
-          <Link to="/register">
-            <Button
-              size="lg"
-              className="bg-indigo-600 text-white hover:bg-indigo-700"
-            >
-              Register
-            </Button>
+          <Link
+            to="/register"
+            className={cn(
+              buttonVariants({ size: 'lg' }),
+              'bg-indigo-600 text-white hover:bg-indigo-700'
+            )}
+          >
+            Register
           </Link>
         </div>
 
@@ -131,15 +134,22 @@ export default function Navbar() {
             )}
           </nav>
           <div className="mt-4 grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-4">
-            <Link to="/login" onClick={() => setMobileOpen(false)}>
-              <Button variant="outline" className="w-full border-slate-300">
-                Login
-              </Button>
+            <Link
+              to="/login"
+              onClick={() => setMobileOpen(false)}
+              className={cn(buttonVariants({ variant: 'outline' }), 'w-full border-slate-300')}
+            >
+              Login
             </Link>
-            <Link to="/register" onClick={() => setMobileOpen(false)}>
-              <Button className="w-full bg-indigo-600 text-white hover:bg-indigo-700">
-                Register
-              </Button>
+            <Link
+              to="/register"
+              onClick={() => setMobileOpen(false)}
+              className={cn(
+                buttonVariants(),
+                'w-full bg-indigo-600 text-white hover:bg-indigo-700'
+              )}
+            >
+              Register
             </Link>
           </div>
         </div>

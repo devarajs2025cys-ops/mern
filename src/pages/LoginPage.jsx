@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
+import AppLogo from '@/components/AppLogo';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -40,9 +41,7 @@ export default function LoginPage() {
       <Card className="w-full max-w-md border-slate-200 bg-white shadow-xl shadow-slate-200/60">
         <CardHeader className="space-y-3">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <Activity aria-hidden="true" className="size-5" />
-            </span>
+            <AppLogo className="size-10" />
             <span className="text-lg font-bold tracking-tight text-slate-900">
               PulseWorks-AI
             </span>

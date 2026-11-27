@@ -5,14 +5,14 @@ import {
   Bot,
   CheckCircle2,
   ClipboardCheck,
-  Heart,
   Layers,
+  ListChecks,
   ShieldCheck,
   Sparkles,
-  Users,
+  UserPlus,
   Zap,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -21,12 +21,13 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 
 const FEATURES = [
   {
     title: 'Dynamic System Telemetry',
     description:
-      'Monitor live environment health, operational status transitions, and synchronized UTC/local clocks from a persistent banner.',
+      'Monitor live environment health, operational status transitions, and synchronized clocks from a persistent banner.',
     icon: Activity,
   },
   {
@@ -42,10 +43,10 @@ const FEATURES = [
     icon: Bot,
   },
   {
-    title: 'Team Social Pulse',
+    title: 'Live Task Queue Tracking',
     description:
-      'Celebrate sprint milestones and design launches inside an interactive Instagram-style team feed with live reactions.',
-    icon: Heart,
+      'Track pending, in-progress, and completed deliverables with assignee details and target deadlines in real time.',
+    icon: ListChecks,
   },
   {
     title: 'Enterprise Access Flows',
@@ -86,53 +87,54 @@ export default function LandingPage() {
 
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
               PulseWorks-AI unifies real-time system health telemetry, validated task creation,
-              and collaborative team updates into a fast, responsive React experience.
+              and streamlined workspace access into a fast, responsive React experience.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link to="/register">
-                <Button
-                  size="lg"
-                  className="h-11 gap-2 rounded-lg bg-indigo-600 px-6 text-sm font-semibold text-white hover:bg-indigo-700"
-                >
-                  Get Started
-                  <ArrowRight className="size-4" aria-hidden="true" />
-                </Button>
+              <Link
+                to="/register"
+                className={cn(
+                  buttonVariants({ size: 'lg' }),
+                  'h-11 gap-2 rounded-lg bg-indigo-600 px-6 text-sm font-semibold text-white hover:bg-indigo-700'
+                )}
+              >
+                Get Started
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
 
-              <Link to="/tasks">
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="h-11 rounded-lg border-slate-300 px-6 text-sm font-semibold text-slate-800 hover:bg-slate-100"
-                >
-                  Create New Task
-                </Button>
+              <Link
+                to="/tasks"
+                className={cn(
+                  buttonVariants({ variant: 'outline', size: 'lg' }),
+                  'h-11 rounded-lg border-slate-300 px-6 text-sm font-semibold text-slate-800 hover:bg-slate-100'
+                )}
+              >
+                Create New Task
               </Link>
 
-              <Link to="/login">
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  className="h-11 rounded-lg px-5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50"
-                >
-                  Sign In
-                </Button>
+              <Link
+                to="/login"
+                className={cn(
+                  buttonVariants({ variant: 'ghost', size: 'lg' }),
+                  'h-11 rounded-lg px-5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50'
+                )}
+              >
+                Sign In
               </Link>
             </div>
 
             <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-slate-500">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
-                Zod-validated forms
+                Zod-validated task forms
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Zap className="size-4 text-indigo-600" aria-hidden="true" />
                 Real-time System Banner
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Users className="size-4 text-violet-600" aria-hidden="true" />
-                Interactive Team Feed
+                <ShieldCheck className="size-4 text-violet-600" aria-hidden="true" />
+                Modern auth UI
               </span>
             </div>
           </div>
@@ -172,12 +174,12 @@ export default function LandingPage() {
                     <p className="mt-0.5 text-xs text-slate-500">RHF + Zod Form</p>
                   </Link>
                   <Link
-                    to="/feed"
-                    className="rounded-xl border border-slate-200 p-3.5 transition hover:border-rose-300 hover:bg-rose-50/40"
+                    to="/register"
+                    className="rounded-xl border border-slate-200 p-3.5 transition hover:border-emerald-300 hover:bg-emerald-50/40"
                   >
-                    <Heart className="size-5 text-rose-500" />
-                    <p className="mt-2 text-sm font-semibold text-slate-900">Pulse Feed</p>
-                    <p className="mt-0.5 text-xs text-slate-500">Like &amp; Share Updates</p>
+                    <UserPlus className="size-5 text-emerald-600" />
+                    <p className="mt-2 text-sm font-semibold text-slate-900">Team Access</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Sign Up &amp; Login</p>
                   </Link>
                 </div>
               </CardContent>
@@ -230,26 +232,27 @@ export default function LandingPage() {
               Ready to launch your next sprint workflow?
             </h3>
             <p className="mt-1 text-sm text-indigo-100">
-              Create your PulseWorks-AI account or jump directly into the Task Form and Team Feed.
+              Create your PulseWorks-AI account or jump directly into the Task Studio.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Link to="/register">
-              <Button
-                size="lg"
-                className="h-10 bg-white px-5 font-semibold text-indigo-700 hover:bg-indigo-50"
-              >
-                Create Account
-              </Button>
+            <Link
+              to="/register"
+              className={cn(
+                buttonVariants({ size: 'lg' }),
+                'h-10 bg-white px-5 font-semibold text-indigo-700 hover:bg-indigo-50'
+              )}
+            >
+              Create Account
             </Link>
-            <Link to="/login">
-              <Button
-                variant="outline"
-                size="lg"
-                className="h-10 border-indigo-300 bg-transparent px-5 font-semibold text-white hover:bg-indigo-700 hover:text-white"
-              >
-                Login
-              </Button>
+            <Link
+              to="/login"
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'lg' }),
+                'h-10 border-indigo-300 bg-transparent px-5 font-semibold text-white hover:bg-indigo-700 hover:text-white'
+              )}
+            >
+              Login
             </Link>
           </div>
         </div>

@@ -5,7 +5,6 @@ import Footer from '@/components/Footer';
 import LandingPage from '@/pages/LandingPage';
 import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
-import SocialFeedPage from '@/pages/SocialFeedPage';
 import TasksPage from '@/pages/TasksPage';
 
 export default function App() {
@@ -20,7 +19,6 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/tasks" element={<TasksPage />} />
-            <Route path="/feed" element={<SocialFeedPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
