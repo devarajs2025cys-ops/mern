@@ -3,26 +3,24 @@ import AppLogo from '@/components/AppLogo';
 
 export default function Footer() {
   return (
-    <footer className="border-t border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-8 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8">
+    <footer className="border-t border-zinc-200 bg-white">
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-zinc-500 sm:flex-row sm:px-6">
         <div className="flex items-center gap-2">
-          <AppLogo className="size-7" />
-          <span className="font-semibold text-slate-900">PulseWorks-AI</span>
-          <span>&bull;</span>
-          <span>React + Tailwind CSS + shadcn/ui</span>
+          <AppLogo className="size-6" />
+          <span className="font-medium text-zinc-900">PulseWorks-AI</span>
         </div>
 
-        <nav className="flex flex-wrap items-center gap-5" aria-label="Footer navigation">
-          <Link to="/" className="hover:text-slate-900">
+        <nav className="flex items-center gap-5" aria-label="Footer navigation">
+          <Link to="/" className="hover:text-zinc-900">
             Home
           </Link>
-          <Link to="/tasks" className="hover:text-slate-900">
-            Create Task
+          <Link to="/tasks" className="hover:text-zinc-900">
+            Tasks
           </Link>
-          <Link to="/login" className="hover:text-slate-900">
+          <Link to="/login" className="hover:text-zinc-900">
             Login
           </Link>
-          <Link to="/register" className="hover:text-slate-900">
+          <Link to="/register" className="hover:text-zinc-900">
             Register
           </Link>
         </nav>

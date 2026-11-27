@@ -28,12 +28,12 @@ export default function RegisterPage() {
     setCreatedMessage('');
 
     if (password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+      setError('Password must be at least 6 characters.');
       return;
     }
 
     if (password !== confirmPassword) {
-      setError('Passwords do not match. Please verify both fields.');
+      setError('Passwords do not match.');
       return;
     }
 
@@ -41,29 +41,27 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-[calc(100svh-140px)] items-center justify-center bg-slate-50 px-4 py-12 text-slate-900">
-      <Card className="w-full max-w-md border-slate-200 bg-white shadow-xl shadow-slate-200/60">
+    <main className="flex min-h-[calc(100svh-140px)] items-center justify-center bg-zinc-50 px-4 py-12 text-zinc-900">
+      <Card className="w-full max-w-md border-zinc-200 bg-white shadow-sm">
         <CardHeader className="space-y-3">
-          <div className="flex items-center gap-3">
-            <AppLogo className="size-10" />
-            <span className="text-lg font-bold tracking-tight text-slate-900">
-              PulseWorks-AI
-            </span>
+          <div className="flex items-center gap-2.5">
+            <AppLogo className="size-9" />
+            <span className="text-base font-semibold text-zinc-900">PulseWorks-AI</span>
           </div>
           <div>
-            <CardTitle className="text-2xl font-bold text-slate-900">
-              Create your account
+            <CardTitle className="text-2xl font-bold text-zinc-900">
+              Create account
             </CardTitle>
-            <CardDescription className="mt-1 text-slate-500">
-              Join PulseWorks-AI to manage tasks and collaborate with your team.
+            <CardDescription className="mt-1 text-zinc-500">
+              Fill in your details to get started.
             </CardDescription>
           </div>
         </CardHeader>
 
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit}>
-            <div className="space-y-2">
-              <Label htmlFor="register-full-name" className="text-slate-700">
+            <div className="space-y-1.5">
+              <Label htmlFor="register-full-name" className="text-zinc-700">
                 Full Name
               </Label>
               <Input
@@ -75,12 +73,12 @@ export default function RegisterPage() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 required
-                className="h-11 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+                className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="register-email" className="text-slate-700">
+            <div className="space-y-1.5">
+              <Label htmlFor="register-email" className="text-zinc-700">
                 Email
               </Label>
               <Input
@@ -92,12 +90,12 @@ export default function RegisterPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="h-11 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+                className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="register-password" className="text-slate-700">
+            <div className="space-y-1.5">
+              <Label htmlFor="register-password" className="text-zinc-700">
                 Password
               </Label>
               <Input
@@ -105,16 +103,16 @@ export default function RegisterPage() {
                 name="password"
                 type="password"
                 autoComplete="new-password"
-                placeholder="Create a password (min 6 chars)"
+                placeholder="Minimum 6 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                className="h-11 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+                className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="register-confirm-password" className="text-slate-700">
+            <div className="space-y-1.5">
+              <Label htmlFor="register-confirm-password" className="text-zinc-700">
                 Confirm Password
               </Label>
               <Input
@@ -122,17 +120,17 @@ export default function RegisterPage() {
                 name="confirmPassword"
                 type="password"
                 autoComplete="new-password"
-                placeholder="Re-enter your password"
+                placeholder="Re-enter password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
-                className="h-11 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+                className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
             </div>
 
             <Button
               type="submit"
-              className="h-11 w-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700"
+              className="h-10 w-full bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
             >
               Create Account
             </Button>
@@ -141,7 +139,7 @@ export default function RegisterPage() {
           {error && (
             <div
               role="alert"
-              className="mt-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700"
+              className="mt-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
             >
               <AlertCircle className="size-4 shrink-0 text-rose-600" />
               <span>{error}</span>
@@ -151,7 +149,7 @@ export default function RegisterPage() {
           {createdMessage && (
             <div
               role="status"
-              className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium text-emerald-800"
+              className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
             >
               <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
               <span>{createdMessage}</span>
@@ -159,12 +157,12 @@ export default function RegisterPage() {
           )}
         </CardContent>
 
-        <CardFooter className="justify-center border-t border-slate-100 pt-5 text-sm text-slate-600">
+        <CardFooter className="justify-center border-t border-zinc-100 pt-4 text-sm text-zinc-600">
           <span>
             Already have an account?{' '}
             <Link
               to="/login"
-              className="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+              className="font-semibold text-zinc-900 underline-offset-4 hover:underline"
             >
               Login here
             </Link>

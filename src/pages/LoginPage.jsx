@@ -23,7 +23,7 @@ export default function LoginPage() {
   function handleSubmit(event) {
     event.preventDefault();
     setForgotNotice('');
-    setStatusMessage(`Signed in as ${email}. Welcome back to PulseWorks-AI!`);
+    setStatusMessage(`Signed in as ${email}.`);
   }
 
   function handleForgotPassword(event) {
@@ -31,33 +31,31 @@ export default function LoginPage() {
     setStatusMessage('');
     setForgotNotice(
       email
-        ? `Password reset instructions have been queued for ${email}.`
-        : 'Enter your email address above, then click Forgot Password to request a reset link.'
+        ? `Password reset link sent to ${email}.`
+        : 'Enter your email above to request a password reset.'
     );
   }
 
   return (
-    <main className="flex min-h-[calc(100svh-140px)] items-center justify-center bg-slate-50 px-4 py-12 text-slate-900">
-      <Card className="w-full max-w-md border-slate-200 bg-white shadow-xl shadow-slate-200/60">
+    <main className="flex min-h-[calc(100svh-140px)] items-center justify-center bg-zinc-50 px-4 py-12 text-zinc-900">
+      <Card className="w-full max-w-md border-zinc-200 bg-white shadow-sm">
         <CardHeader className="space-y-3">
-          <div className="flex items-center gap-3">
-            <AppLogo className="size-10" />
-            <span className="text-lg font-bold tracking-tight text-slate-900">
-              PulseWorks-AI
-            </span>
+          <div className="flex items-center gap-2.5">
+            <AppLogo className="size-9" />
+            <span className="text-base font-semibold text-zinc-900">PulseWorks-AI</span>
           </div>
           <div>
-            <CardTitle className="text-2xl font-bold text-slate-900">Welcome back</CardTitle>
-            <CardDescription className="mt-1 text-slate-500">
-              Sign in with your email and password to access your workspace.
+            <CardTitle className="text-2xl font-bold text-zinc-900">Sign in</CardTitle>
+            <CardDescription className="mt-1 text-zinc-500">
+              Enter your email and password to continue.
             </CardDescription>
           </div>
         </CardHeader>
 
         <CardContent>
           <form className="space-y-4" onSubmit={handleSubmit}>
-            <div className="space-y-2">
-              <Label htmlFor="login-email" className="text-slate-700">
+            <div className="space-y-1.5">
+              <Label htmlFor="login-email" className="text-zinc-700">
                 Email
               </Label>
               <Input
@@ -69,19 +67,19 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="h-11 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+                className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <Label htmlFor="login-password" className="text-slate-700">
+                <Label htmlFor="login-password" className="text-zinc-700">
                   Password
                 </Label>
                 <a
                   href="#forgot-password"
                   onClick={handleForgotPassword}
-                  className="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline"
+                  className="text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:underline"
                 >
                   Forgot Password?
                 </a>
@@ -95,13 +93,13 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                className="h-11 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+                className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
             </div>
 
             <Button
               type="submit"
-              className="h-11 w-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700"
+              className="h-10 w-full bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
             >
               Login
             </Button>
@@ -110,7 +108,7 @@ export default function LoginPage() {
           {statusMessage && (
             <div
               role="status"
-              className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium text-emerald-800"
+              className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
             >
               <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
               <span>{statusMessage}</span>
@@ -120,21 +118,21 @@ export default function LoginPage() {
           {forgotNotice && (
             <p
               role="status"
-              className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-medium text-indigo-800"
+              className="mt-4 rounded-lg border border-zinc-200 bg-zinc-100 px-3 py-2 text-xs font-medium text-zinc-800"
             >
               {forgotNotice}
             </p>
           )}
         </CardContent>
 
-        <CardFooter className="justify-center border-t border-slate-100 pt-5 text-sm text-slate-600">
+        <CardFooter className="justify-center border-t border-zinc-100 pt-4 text-sm text-zinc-600">
           <span>
-            Don&apos;t have an account?{' '}
+            New here?{' '}
             <Link
               to="/register"
-              className="font-semibold text-indigo-600 hover:text-indigo-700 hover:underline"
+              className="font-semibold text-zinc-900 underline-offset-4 hover:underline"
             >
-              Register here
+              Create an account
             </Link>
           </span>
         </CardFooter>

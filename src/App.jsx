@@ -10,7 +10,7 @@ import TasksPage from '@/pages/TasksPage';
 export default function App() {
   return (
     <BrowserRouter>
-      <div className="flex min-h-svh flex-col bg-slate-50 text-slate-900">
+      <div className="flex min-h-svh flex-col bg-zinc-50 text-zinc-900">
         <SystemBanner appName="PulseWorks-AI" />
         <Navbar />
         <div className="flex-1">

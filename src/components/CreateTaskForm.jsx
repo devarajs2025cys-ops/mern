@@ -1,11 +1,10 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, CheckCircle2, ClipboardPlus } from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -16,12 +15,12 @@ import { EMPLOYEES, taskSchema } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
 const selectClassName =
-  'flex h-10 w-full rounded-lg border border-input bg-white px-3 py-2 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-indigo-500 focus-visible:ring-3 focus-visible:ring-indigo-500/20 aria-invalid:border-destructive aria-invalid:ring-destructive/20';
+  'flex h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-zinc-900 focus-visible:ring-3 focus-visible:ring-zinc-900/15 aria-invalid:border-destructive aria-invalid:ring-destructive/20';
 
 function FieldError({ message }) {
   if (!message) return null;
   return (
-    <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-600">
+    <p role="alert" className="mt-1 flex items-center gap-1 text-xs font-medium text-rose-600">
       <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
       <span>{message}</span>
     </p>
@@ -58,49 +57,39 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
   };
 
   return (
-    <Card className="border-slate-200 bg-white shadow-lg shadow-slate-200/50">
-      <CardHeader className="border-b border-slate-100 pb-5">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-            <ClipboardPlus className="size-5" aria-hidden="true" />
-          </span>
-          <div>
-            <CardTitle className="text-xl font-bold text-slate-900">
-              Create New Task
-            </CardTitle>
-            <CardDescription className="mt-0.5 text-slate-500">
-              All fields are validated with Zod before logging &amp; queuing the task.
-            </CardDescription>
-          </div>
-        </div>
+    <Card className="border-zinc-200 bg-white shadow-sm">
+      <CardHeader className="border-b border-zinc-100 pb-4">
+        <CardTitle className="text-lg font-semibold text-zinc-900">
+          Create New Task
+        </CardTitle>
       </CardHeader>
 
       <CardContent>
-        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+        <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <Label htmlFor="task-title" className="text-slate-700">
+            <Label htmlFor="task-title" className="text-zinc-700">
               Task Title
             </Label>
             <Input
               id="task-title"
               type="text"
-              placeholder="e.g., Implement OAuth token refresh flow"
+              placeholder="e.g., Implement OAuth token refresh"
               aria-invalid={Boolean(errors.title)}
-              className="mt-1.5 h-10 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+              className="mt-1.5 h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               {...register('title')}
             />
             <FieldError message={errors.title?.message} />
           </div>
 
           <div>
-            <Label htmlFor="task-description" className="text-slate-700">
+            <Label htmlFor="task-description" className="text-zinc-700">
               Description
             </Label>
             <Textarea
               id="task-description"
-              placeholder="Provide a brief description of the task deliverables..."
+              placeholder="Brief task description..."
               aria-invalid={Boolean(errors.description)}
-              className="mt-1.5 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+              className="mt-1.5 min-h-20 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               {...register('description')}
             />
             <FieldError message={errors.description?.message} />
@@ -108,16 +97,16 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <Label htmlFor="task-employee" className="text-slate-700">
+              <Label htmlFor="task-employee" className="text-zinc-700">
                 Assigned Employee
               </Label>
               <select
                 id="task-employee"
                 aria-invalid={Boolean(errors.assignedEmployee)}
-                className={cn(selectClassName, 'mt-1.5 border-slate-300')}
+                className={cn(selectClassName, 'mt-1.5')}
                 {...register('assignedEmployee')}
               >
-                <option value="">Select an employee...</option>
+                <option value="">Select employee...</option>
                 {EMPLOYEES.map((employee) => (
                   <option key={employee} value={employee}>
                     {employee}
@@ -128,13 +117,13 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
             </div>
 
             <div>
-              <Label htmlFor="task-priority" className="text-slate-700">
+              <Label htmlFor="task-priority" className="text-zinc-700">
                 Priority
               </Label>
               <select
                 id="task-priority"
                 aria-invalid={Boolean(errors.priority)}
-                className={cn(selectClassName, 'mt-1.5 border-slate-300')}
+                className={cn(selectClassName, 'mt-1.5')}
                 {...register('priority')}
               >
                 <option value="">Select priority...</option>
@@ -148,27 +137,27 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <Label htmlFor="task-due-date" className="text-slate-700">
+              <Label htmlFor="task-due-date" className="text-zinc-700">
                 Due Date
               </Label>
               <Input
                 id="task-due-date"
                 type="date"
                 aria-invalid={Boolean(errors.dueDate)}
-                className="mt-1.5 h-10 border-slate-300 focus-visible:border-indigo-500 focus-visible:ring-indigo-500/20"
+                className="mt-1.5 h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
                 {...register('dueDate')}
               />
               <FieldError message={errors.dueDate?.message} />
             </div>
 
             <div>
-              <Label htmlFor="task-status" className="text-slate-700">
+              <Label htmlFor="task-status" className="text-zinc-700">
                 Task Status
               </Label>
               <select
                 id="task-status"
                 aria-invalid={Boolean(errors.status)}
-                className={cn(selectClassName, 'mt-1.5 border-slate-300')}
+                className={cn(selectClassName, 'mt-1.5')}
                 {...register('status')}
               >
                 <option value="">Select status...</option>
@@ -183,7 +172,7 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
           <Button
             type="submit"
             disabled={isSubmitting}
-            className="h-11 w-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700"
+            className="h-10 w-full bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
           >
             Create Task
           </Button>
@@ -192,17 +181,12 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
         {lastSubmitted && (
           <div
             role="status"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900"
+            className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
           >
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-            <div>
-              <p className="font-semibold">
-                Task &ldquo;{lastSubmitted.title}&rdquo; created and logged to browser console!
-              </p>
-              <p className="mt-0.5 text-emerald-700">
-                Assigned to {lastSubmitted.assignedEmployee} &bull; {lastSubmitted.priority} priority
-              </p>
-            </div>
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+            <span>
+              Created &ldquo;{lastSubmitted.title}&rdquo; ({lastSubmitted.assignedEmployee}).
+            </span>
           </div>
         )}
       </CardContent>
