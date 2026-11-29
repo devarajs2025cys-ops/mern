@@ -3,6 +3,7 @@ import SystemBanner from '@/components/SystemBanner';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import LandingPage from '@/pages/LandingPage';
+import DashboardPage from '@/pages/DashboardPage';
 import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import TasksPage from '@/pages/TasksPage';
@@ -16,6 +17,7 @@ export default function App() {
         <div className="flex-1">
           <Routes>
             <Route path="/" element={<LandingPage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/tasks" element={<TasksPage />} />

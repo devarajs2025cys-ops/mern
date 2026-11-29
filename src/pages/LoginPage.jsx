@@ -108,10 +108,15 @@ export default function LoginPage() {
           {statusMessage && (
             <div
               role="status"
-              className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
+              className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
             >
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-              <span>{statusMessage}</span>
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+                <span>{statusMessage}</span>
+              </span>
+              <Link to="/dashboard" className="underline underline-offset-2">
+                Dashboard
+              </Link>
             </div>
           )}
 

@@ -42,23 +42,23 @@ export default function LandingPage() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
-              to="/tasks"
+              to="/dashboard"
               className={cn(
                 buttonVariants({ size: 'lg' }),
                 'h-11 gap-2 bg-zinc-900 px-6 text-sm font-semibold text-white hover:bg-zinc-800'
               )}
             >
-              Create Task
+              Open Dashboard
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
             <Link
-              to="/register"
+              to="/tasks"
               className={cn(
                 buttonVariants({ variant: 'outline', size: 'lg' }),
                 'h-11 border-zinc-300 px-6 text-sm font-semibold text-zinc-800 hover:bg-zinc-100'
               )}
             >
-              Create Account
+              Create Task
             </Link>
           </div>
         </div>

@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { label: 'Home', to: '/' },
+  { label: 'Dashboard', to: '/dashboard' },
   { label: 'Tasks', to: '/tasks' },
 ];
 

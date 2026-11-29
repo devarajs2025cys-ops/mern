@@ -14,6 +14,9 @@ export default function Footer() {
           <Link to="/" className="hover:text-zinc-900">
             Home
           </Link>
+          <Link to="/dashboard" className="hover:text-zinc-900">
+            Dashboard
+          </Link>
           <Link to="/tasks" className="hover:text-zinc-900">
             Tasks
           </Link>

@@ -20,6 +20,7 @@ export default defineConfig({
       'react-hook-form',
       '@hookform/resolvers',
       'zod',
+      'axios',
     ],
   },
 });
