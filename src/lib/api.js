@@ -1,33 +1,53 @@
 import axios from 'axios';
 
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'https://jsonplaceholder.typicode.com',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 8000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-export async function fetchMockTodos(limit = 6) {
-  const response = await apiClient.get('/todos', {
-    params: { _limit: limit },
-  });
+export function extractApiError(error, fallback = 'Request failed') {
+  return error?.response?.data?.message || error?.message || fallback;
+}
+
+export async function fetchHealth() {
+  const response = await apiClient.get('/health');
   return response.data;
 }
 
-export async function fetchMockUsers(limit = 5) {
-  const response = await apiClient.get('/users', {
-    params: { _limit: limit },
-  });
+export async function fetchTasks() {
+  const response = await apiClient.get('/tasks');
   return response.data;
 }
 
-export async function toggleMockTodo(id, completed) {
-  const response = await apiClient.patch(`/todos/${id}`, { completed });
+export async function createTask(payload) {
+  const response = await apiClient.post('/tasks', payload);
   return response.data;
 }
 
-export async function createMockTodo(payload) {
-  const response = await apiClient.post('/todos', payload);
+export async function toggleTaskStatus(id, completed) {
+  const response = await apiClient.patch(`/tasks/${id}`, { completed });
+  return response.data;
+}
+
+export async function deleteTask(id) {
+  const response = await apiClient.delete(`/tasks/${id}`);
+  return response.data;
+}
+
+export async function fetchUsers() {
+  const response = await apiClient.get('/auth/users');
+  return response.data;
+}
+
+export async function registerUser(payload) {
+  const response = await apiClient.post('/auth/register', payload);
+  return response.data;
+}
+
+export async function loginUser(payload) {
+  const response = await apiClient.post('/auth/login', payload);
   return response.data;
 }

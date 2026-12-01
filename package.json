@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:all": "node scripts/dev-all.mjs",
+    "seed": "npm --prefix backend run seed",
+    "test": "npm --prefix backend test",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"

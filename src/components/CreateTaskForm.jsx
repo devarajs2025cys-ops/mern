@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -11,6 +12,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { createTask, extractApiError } from '@/lib/api';
 import { EMPLOYEES, taskSchema } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
@@ -28,9 +30,15 @@ function FieldError({ message }) {
 }
 
 /**
- * Create New Task Form powered by React Hook Form and Zod validation.
+ * Create New Task Form powered by React Hook Form, Zod, and MongoDB API persistence.
  */
-export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
+export default function CreateTaskForm({
+  onTaskCreated,
+  lastSubmitted,
+  employees = EMPLOYEES,
+}) {
+  const [submitError, setSubmitError] = useState('');
+
   const {
     register,
     handleSubmit,
@@ -48,12 +56,18 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
     },
   });
 
-  const onSubmit = (data) => {
+  const onSubmit = async (data) => {
+    setSubmitError('');
     console.log('Submitted Task:', data);
-    if (onTaskCreated) {
-      onTaskCreated(data);
+    try {
+      const savedTask = await createTask(data);
+      if (onTaskCreated) {
+        onTaskCreated(savedTask);
+      }
+      reset();
+    } catch (err) {
+      setSubmitError(extractApiError(err, 'Could not save task to MongoDB.'));
     }
-    reset();
   };
 
   return (
@@ -107,7 +121,7 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
                 {...register('assignedEmployee')}
               >
                 <option value="">Select employee...</option>
-                {EMPLOYEES.map((employee) => (
+                {employees.map((employee) => (
                   <option key={employee} value={employee}>
                     {employee}
                   </option>
@@ -174,18 +188,28 @@ export default function CreateTaskForm({ onTaskCreated, lastSubmitted }) {
             disabled={isSubmitting}
             className="h-10 w-full bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
           >
-            Create Task
+            {isSubmitting ? 'Saving...' : 'Create Task'}
           </Button>
         </form>
 
-        {lastSubmitted && (
+        {submitError && (
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+          >
+            <AlertCircle className="size-4 shrink-0 text-rose-600" />
+            <span>{submitError}</span>
+          </div>
+        )}
+
+        {lastSubmitted && !submitError && (
           <div
             role="status"
             className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
           >
             <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
             <span>
-              Created &ldquo;{lastSubmitted.title}&rdquo; ({lastSubmitted.assignedEmployee}).
+              Saved &ldquo;{lastSubmitted.title}&rdquo; ({lastSubmitted.assignedEmployee}) to MongoDB.
             </span>
           </div>
         )}

@@ -1,0 +1,109 @@
+import mongoose from 'mongoose';
+import Task from '../models/Task.js';
+
+function formatTask(doc) {
+  return {
+    id: doc._id,
+    _id: doc._id,
+    title: doc.title,
+    description: doc.description,
+    assignedEmployee: doc.assignedEmployee,
+    priority: doc.priority,
+    dueDate: doc.dueDate,
+    status: doc.status,
+    completed: doc.completed,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+export async function getTasks(_req, res, next) {
+  try {
+    const tasks = await Task.find().sort({ createdAt: -1 });
+    return res.status(200).json(tasks.map(formatTask));
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function createTask(req, res, next) {
+  try {
+    const {
+      title,
+      description,
+      assignedEmployee,
+      priority,
+      dueDate,
+      status = 'Pending',
+    } = req.body ?? {};
+
+    const task = await Task.create({
+      title,
+      description,
+      assignedEmployee,
+      priority,
+      dueDate,
+      status,
+      completed: status === 'Completed',
+    });
+
+    return res.status(201).json(formatTask(task));
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateTask(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    return next(new Error('Invalid task identifier.'));
+  }
+
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      res.status(404);
+      return next(new Error('Task not found.'));
+    }
+
+    const { status, completed, title, description, assignedEmployee, priority, dueDate } =
+      req.body ?? {};
+
+    if (title !== undefined) task.title = title;
+    if (description !== undefined) task.description = description;
+    if (assignedEmployee !== undefined) task.assignedEmployee = assignedEmployee;
+    if (priority !== undefined) task.priority = priority;
+    if (dueDate !== undefined) task.dueDate = dueDate;
+
+    if (status !== undefined) {
+      task.status = status;
+      task.completed = status === 'Completed';
+    } else if (completed !== undefined) {
+      task.completed = Boolean(completed);
+      task.status = task.completed ? 'Completed' : 'Pending';
+    }
+
+    const updated = await task.save();
+    return res.status(200).json(formatTask(updated));
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function deleteTask(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    return next(new Error('Invalid task identifier.'));
+  }
+
+  try {
+    const deleted = await Task.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      res.status(404);
+      return next(new Error('Task not found.'));
+    }
+    return res.status(200).json({ message: 'Task deleted.', id: req.params.id });
+  } catch (err) {
+    return next(err);
+  }
+}

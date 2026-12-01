@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import CreateTaskForm from '@/components/CreateTaskForm';
 import { Badge } from '@/components/ui/badge';
+import { extractApiError, fetchTasks, fetchUsers } from '@/lib/api';
+import { EMPLOYEES } from '@/lib/taskSchema';
 
 const PRIORITY_VARIANTS = {
   Low: 'secondary',
@@ -16,15 +18,39 @@ const STATUS_VARIANTS = {
 
 export default function TasksPage() {
   const [tasks, setTasks] = useState([]);
+  const [employees, setEmployees] = useState(EMPLOYEES);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [lastSubmitted, setLastSubmitted] = useState(null);
 
-  const handleTaskCreated = (taskData) => {
-    const entry = {
-      id: `task-${Date.now()}`,
-      ...taskData,
+  useEffect(() => {
+    let active = true;
+    Promise.all([fetchTasks(), fetchUsers()])
+      .then(([tasksData, usersData]) => {
+        if (!active) return;
+        setTasks(Array.isArray(tasksData) ? tasksData : []);
+        if (Array.isArray(usersData) && usersData.length > 0) {
+          const names = Array.from(
+            new Set([...usersData.map((u) => u.fullName), ...EMPLOYEES])
+          );
+          setEmployees(names);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(extractApiError(err, 'Unable to load saved tasks from MongoDB.'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
     };
-    setTasks((prev) => [entry, ...prev]);
-    setLastSubmitted(entry);
+  }, []);
+
+  const handleTaskCreated = (savedTask) => {
+    setTasks((prev) => [savedTask, ...prev]);
+    setLastSubmitted(savedTask);
   };
 
   return (
@@ -33,23 +59,30 @@ export default function TasksPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Tasks</h1>
           <p className="mt-1 text-sm text-zinc-600">
-            Create a task below. Submitted details are logged in the console.
+            Create a task below. Submitted tasks are saved in MongoDB and logged in the console.
           </p>
         </div>
 
         <CreateTaskForm
           onTaskCreated={handleTaskCreated}
           lastSubmitted={lastSubmitted}
+          employees={employees}
         />
 
-        {tasks.length > 0 && (
-          <section className="space-y-3" aria-label="Submitted tasks">
+        {loadError && (
+          <p role="alert" className="text-xs font-medium text-rose-600">
+            {loadError}
+          </p>
+        )}
+
+        {!loading && tasks.length > 0 && (
+          <section className="space-y-3" aria-label="Saved tasks">
             <h2 className="text-sm font-semibold text-zinc-700">
-              Submitted ({tasks.length})
+              Saved Tasks ({tasks.length})
             </h2>
             {tasks.map((task) => (
               <div
-                key={task.id}
+                key={task.id || task._id}
                 className="rounded-xl border border-zinc-200 bg-white p-4 shadow-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">

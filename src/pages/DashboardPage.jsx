@@ -6,9 +6,16 @@ import {
   Circle,
   Plus,
   RefreshCw,
+  Trash2,
   Users,
 } from 'lucide-react';
-import { fetchMockTodos, fetchMockUsers, toggleMockTodo } from '@/lib/api';
+import {
+  deleteTask,
+  extractApiError,
+  fetchTasks,
+  fetchUsers,
+  toggleTaskStatus,
+} from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -21,33 +28,33 @@ import {
 import { cn } from '@/lib/utils';
 
 async function fetchDashboardPayload() {
-  const [todosData, usersData] = await Promise.all([
-    fetchMockTodos(6),
-    fetchMockUsers(5),
+  const [tasksData, usersData] = await Promise.all([
+    fetchTasks(),
+    fetchUsers(),
   ]);
   return {
-    todos: Array.isArray(todosData) ? todosData : [],
+    tasks: Array.isArray(tasksData) ? tasksData : [],
     users: Array.isArray(usersData) ? usersData : [],
   };
 }
 
 export default function DashboardPage() {
-  const [todos, setTodos] = useState([]);
+  const [tasks, setTasks] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [updatingId, setUpdatingId] = useState(null);
+  const [busyId, setBusyId] = useState(null);
 
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const data = await fetchDashboardPayload();
-      setTodos(data.todos);
+      setTasks(data.tasks);
       setUsers(data.users);
     } catch (err) {
       setError(
-        err?.message || 'Failed to fetch dashboard data from mock API.'
+        extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.')
       );
     } finally {
       setLoading(false);
@@ -59,13 +66,13 @@ export default function DashboardPage() {
     fetchDashboardPayload()
       .then((data) => {
         if (!active) return;
-        setTodos(data.todos);
+        setTasks(data.tasks);
         setUsers(data.users);
       })
       .catch((err) => {
         if (!active) return;
         setError(
-          err?.message || 'Failed to fetch dashboard data from mock API.'
+          extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.')
         );
       })
       .finally(() => {
@@ -76,24 +83,36 @@ export default function DashboardPage() {
     };
   }, []);
 
-  const handleToggleTodo = async (todo) => {
-    setUpdatingId(todo.id);
+  const handleToggleTask = async (task) => {
+    const taskId = task.id || task._id;
+    setBusyId(taskId);
+    setError('');
     try {
-      const nextCompleted = !todo.completed;
-      await toggleMockTodo(todo.id, nextCompleted);
-      setTodos((prev) =>
-        prev.map((item) =>
-          item.id === todo.id ? { ...item, completed: nextCompleted } : item
-        )
+      const updated = await toggleTaskStatus(taskId, !task.completed);
+      setTasks((prev) =>
+        prev.map((item) => ((item.id || item._id) === taskId ? updated : item))
       );
     } catch (err) {
-      setError(err?.message || 'Could not update task status.');
+      setError(extractApiError(err, 'Could not update task status.'));
     } finally {
-      setUpdatingId(null);
+      setBusyId(null);
     }
   };
 
-  const completedCount = todos.filter((t) => t.completed).length;
+  const handleDeleteTask = async (taskId) => {
+    setBusyId(taskId);
+    setError('');
+    try {
+      await deleteTask(taskId);
+      setTasks((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
+    } catch (err) {
+      setError(extractApiError(err, 'Could not delete task.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const completedCount = tasks.filter((t) => t.completed).length;
 
   return (
     <main className="min-h-[calc(100svh-140px)] bg-zinc-50 px-4 py-10 sm:px-6">
@@ -104,7 +123,7 @@ export default function DashboardPage() {
               Dashboard
             </h1>
             <p className="mt-1 text-sm text-zinc-600">
-              Live tasks and team directory fetched via Axios.
+              Live tasks and team directory persisted in MongoDB.
             </p>
           </div>
 
@@ -160,10 +179,10 @@ export default function DashboardPage() {
           <Card className="border-zinc-200 bg-white py-4 shadow-xs">
             <CardHeader className="pb-1">
               <CardDescription className="text-xs font-medium text-zinc-500">
-                API Tasks
+                Total Tasks
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-zinc-900">
-                {loading ? '—' : todos.length}
+                {loading ? '—' : tasks.length}
               </CardTitle>
             </CardHeader>
           </Card>
@@ -195,65 +214,81 @@ export default function DashboardPage() {
           <Card className="border-zinc-200 bg-white shadow-xs lg:col-span-7">
             <CardHeader className="border-b border-zinc-100 pb-4">
               <CardTitle className="text-base font-semibold text-zinc-900">
-                Tasks Feed (Mock REST API)
+                MongoDB Tasks
               </CardTitle>
               <CardDescription className="text-xs text-zinc-500">
-                Click any task to toggle completion via Axios PATCH
+                Click any task to toggle status via Axios PATCH
               </CardDescription>
             </CardHeader>
 
             <CardContent>
               {loading ? (
                 <div className="space-y-3" aria-label="Loading tasks">
-                  {[1, 2, 3, 4].map((item) => (
+                  {[1, 2, 3].map((item) => (
                     <div
                       key={item}
                       className="h-12 animate-pulse rounded-lg bg-zinc-100"
                     />
                   ))}
                 </div>
-              ) : todos.length === 0 ? (
+              ) : tasks.length === 0 ? (
                 <p className="py-6 text-center text-sm text-zinc-500">
-                  No tasks returned from API.
+                  No tasks in MongoDB yet.
                 </p>
               ) : (
                 <ul className="divide-y divide-zinc-100">
-                  {todos.map((todo) => (
-                    <li
-                      key={todo.id}
-                      className="flex items-center justify-between gap-3 py-3"
-                    >
-                      <button
-                        type="button"
-                        disabled={updatingId === todo.id}
-                        onClick={() => handleToggleTodo(todo)}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:opacity-60"
+                  {tasks.map((task) => {
+                    const taskId = task.id || task._id;
+                    return (
+                      <li
+                        key={taskId}
+                        className="flex items-center justify-between gap-3 py-3"
                       >
-                        {todo.completed ? (
-                          <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-                        ) : (
-                          <Circle className="size-4 shrink-0 text-zinc-400" />
-                        )}
-                        <span
-                          className={cn(
-                            'truncate text-sm',
-                            todo.completed
-                              ? 'text-zinc-400 line-through'
-                              : 'font-medium text-zinc-900'
-                          )}
+                        <button
+                          type="button"
+                          disabled={busyId === taskId}
+                          onClick={() => handleToggleTask(task)}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:opacity-60"
                         >
-                          {todo.title}
-                        </span>
-                      </button>
+                          {task.completed ? (
+                            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+                          ) : (
+                            <Circle className="size-4 shrink-0 text-zinc-400" />
+                          )}
+                          <div className="min-w-0">
+                            <p
+                              className={cn(
+                                'truncate text-sm',
+                                task.completed
+                                  ? 'text-zinc-400 line-through'
+                                  : 'font-medium text-zinc-900'
+                              )}
+                            >
+                              {task.title}
+                            </p>
+                            <p className="text-xs text-zinc-500">
+                              {task.assignedEmployee} &bull; Due {task.dueDate}
+                            </p>
+                          </div>
+                        </button>
 
-                      <Badge
-                        variant={todo.completed ? 'success' : 'outline'}
-                        className="shrink-0"
-                      >
-                        {todo.completed ? 'Done' : 'Open'}
-                      </Badge>
-                    </li>
-                  ))}
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Badge variant={task.completed ? 'success' : 'outline'}>
+                            {task.status}
+                          </Badge>
+                          <button
+                            type="button"
+                            disabled={busyId === taskId}
+                            onClick={() => handleDeleteTask(taskId)}
+                            aria-label={`Delete ${task.title}`}
+                            className="rounded-md p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </CardContent>
@@ -266,7 +301,7 @@ export default function DashboardPage() {
                 Team Members
               </CardTitle>
               <CardDescription className="text-xs text-zinc-500">
-                Fetched from /users endpoint
+                Registered users in MongoDB
               </CardDescription>
             </CardHeader>
 
@@ -282,14 +317,14 @@ export default function DashboardPage() {
                 </div>
               ) : users.length === 0 ? (
                 <p className="py-6 text-center text-sm text-zinc-500">
-                  No team members available.
+                  No users found.
                 </p>
               ) : (
                 <ul className="divide-y divide-zinc-100">
                   {users.map((user) => (
                     <li key={user.id} className="py-3">
                       <p className="text-sm font-medium text-zinc-900">
-                        {user.name}
+                        {user.fullName}
                       </p>
                       <p className="text-xs text-zinc-500">{user.email}</p>
                     </li>

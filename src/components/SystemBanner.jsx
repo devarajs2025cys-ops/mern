@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Wrench } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, Database, Wrench } from 'lucide-react';
+import { fetchHealth } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 const STATUS_CONFIG = {
@@ -27,7 +28,7 @@ const STATUS_CONFIG = {
 };
 
 /**
- * Compact dynamic System Banner showing app name, environment, status, and live time.
+ * Compact dynamic System Banner showing app name, environment, MongoDB status, and live time.
  */
 export default function SystemBanner({
   appName = 'PulseWorks-AI',
@@ -37,11 +38,27 @@ export default function SystemBanner({
   const [systemStatus, setSystemStatus] = useState(
     STATUS_CONFIG[initialStatus] ? initialStatus : 'operational'
   );
+  const [dbState, setDbState] = useState('checking');
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchHealth()
+      .then((res) => {
+        if (!active) return;
+        setDbState(res?.database === 'connected' ? 'connected' : 'disconnected');
+      })
+      .catch(() => {
+        if (active) setDbState('offline');
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const current = STATUS_CONFIG[systemStatus] || STATUS_CONFIG.operational;
@@ -73,6 +90,10 @@ export default function SystemBanner({
           </span>
           <span className="font-medium">
             {appName} ({environment})
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-zinc-300/80 bg-white/80 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+            <Database className="size-3" aria-hidden="true" />
+            DB: {dbState}
           </span>
           <span className="text-zinc-600">
             &mdash;{' '}

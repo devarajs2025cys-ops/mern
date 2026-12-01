@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { extractApiError, registerUser } from '@/lib/api';
 
 export default function RegisterPage() {
   const [fullName, setFullName] = useState('');
@@ -21,8 +22,9 @@ export default function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [createdMessage, setCreatedMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setError('');
     setCreatedMessage('');
@@ -37,7 +39,23 @@ export default function RegisterPage() {
       return;
     }
 
-    setCreatedMessage(`Account created for ${fullName} (${email}).`);
+    setSubmitting(true);
+    try {
+      const data = await registerUser({ fullName, email, password });
+      if (data?.token) {
+        localStorage.setItem('pulseworks_token', data.token);
+        localStorage.setItem('pulseworks_user', JSON.stringify(data.user));
+      }
+      setCreatedMessage(`Account created for ${data.user?.fullName || fullName}.`);
+      setFullName('');
+      setEmail('');
+      setPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      setError(extractApiError(err, 'Registration failed.'));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -130,9 +148,10 @@ export default function RegisterPage() {
 
             <Button
               type="submit"
+              disabled={submitting}
               className="h-10 w-full bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
             >
-              Create Account
+              {submitting ? 'Creating account...' : 'Create Account'}
             </Button>
           </form>
 
