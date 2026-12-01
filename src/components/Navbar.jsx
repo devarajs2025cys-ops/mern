@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { Menu, X } from 'lucide-react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { LogOut, Menu, User, X } from 'lucide-react';
 import AppLogo from '@/components/AppLogo';
-import { buttonVariants } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
@@ -13,6 +14,16 @@ const NAV_ITEMS = [
 
 export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { user, isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    setMobileOpen(false);
+    logout();
+    navigate('/login');
+  };
+
+  const userInitial = user?.fullName?.[0]?.toUpperCase() || 'U';
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur-sm">
@@ -45,24 +56,56 @@ export default function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <Link
-            to="/login"
-            className={cn(
-              buttonVariants({ variant: 'ghost', size: 'default' }),
-              'text-zinc-700 hover:bg-zinc-100'
-            )}
-          >
-            Login
-          </Link>
-          <Link
-            to="/register"
-            className={cn(
-              buttonVariants({ size: 'default' }),
-              'bg-zinc-900 text-white hover:bg-zinc-800'
-            )}
-          >
-            Register
-          </Link>
+          {isAuthenticated ? (
+            <>
+              <NavLink
+                to="/profile"
+                className={({ isActive }) =>
+                  cn(
+                    'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+                    isActive
+                      ? 'border-zinc-900 bg-zinc-100 text-zinc-900'
+                      : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400'
+                  )
+                }
+              >
+                <span className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
+                  {userInitial}
+                </span>
+                <span className="max-w-36 truncate">{user.fullName}</span>
+              </NavLink>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleLogout}
+                className="h-9 gap-1.5 border-zinc-300 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900"
+              >
+                <LogOut className="size-3.5" aria-hidden="true" />
+                Logout
+              </Button>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className={cn(
+                  buttonVariants({ variant: 'ghost', size: 'default' }),
+                  'text-zinc-700 hover:bg-zinc-100'
+                )}
+              >
+                Login
+              </Link>
+              <Link
+                to="/register"
+                className={cn(
+                  buttonVariants({ size: 'default' }),
+                  'bg-zinc-900 text-white hover:bg-zinc-800'
+                )}
+              >
+                Register
+              </Link>
+            </>
+          )}
         </div>
 
         <button
@@ -96,22 +139,47 @@ export default function Navbar() {
               </NavLink>
             ))}
           </nav>
-          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-zinc-100 pt-3">
-            <Link
-              to="/login"
-              onClick={() => setMobileOpen(false)}
-              className={cn(buttonVariants({ variant: 'outline' }), 'w-full border-zinc-300')}
-            >
-              Login
-            </Link>
-            <Link
-              to="/register"
-              onClick={() => setMobileOpen(false)}
-              className={cn(buttonVariants(), 'w-full bg-zinc-900 text-white hover:bg-zinc-800')}
-            >
-              Register
-            </Link>
-          </div>
+
+          {isAuthenticated ? (
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-zinc-100 pt-3">
+              <Link
+                to="/profile"
+                onClick={() => setMobileOpen(false)}
+                className={cn(
+                  buttonVariants({ variant: 'outline' }),
+                  'w-full gap-1.5 border-zinc-300'
+                )}
+              >
+                <User className="size-3.5" />
+                Profile
+              </Link>
+              <Button
+                type="button"
+                onClick={handleLogout}
+                className="w-full gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800"
+              >
+                <LogOut className="size-3.5" />
+                Logout
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-zinc-100 pt-3">
+              <Link
+                to="/login"
+                onClick={() => setMobileOpen(false)}
+                className={cn(buttonVariants({ variant: 'outline' }), 'w-full border-zinc-300')}
+              >
+                Login
+              </Link>
+              <Link
+                to="/register"
+                onClick={() => setMobileOpen(false)}
+                className={cn(buttonVariants(), 'w-full bg-zinc-900 text-white hover:bg-zinc-800')}
+              >
+                Register
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </header>

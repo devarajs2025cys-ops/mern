@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { AlertCircle } from 'lucide-react';
 import AppLogo from '@/components/AppLogo';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,21 +13,27 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { extractApiError, registerUser } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { extractApiError } from '@/lib/api';
 
 export default function RegisterPage() {
+  const { isAuthenticated, register } = useAuth();
+  const navigate = useNavigate();
+
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
-  const [createdMessage, setCreatedMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
-    setCreatedMessage('');
 
     if (password.length < 6) {
       setError('Password must be at least 6 characters.');
@@ -41,16 +47,8 @@ export default function RegisterPage() {
 
     setSubmitting(true);
     try {
-      const data = await registerUser({ fullName, email, password });
-      if (data?.token) {
-        localStorage.setItem('pulseworks_token', data.token);
-        localStorage.setItem('pulseworks_user', JSON.stringify(data.user));
-      }
-      setCreatedMessage(`Account created for ${data.user?.fullName || fullName}.`);
-      setFullName('');
-      setEmail('');
-      setPassword('');
-      setConfirmPassword('');
+      await register({ fullName, email, password });
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(extractApiError(err, 'Registration failed.'));
     } finally {
@@ -162,21 +160,6 @@ export default function RegisterPage() {
             >
               <AlertCircle className="size-4 shrink-0 text-rose-600" />
               <span>{error}</span>
-            </div>
-          )}
-
-          {createdMessage && (
-            <div
-              role="status"
-              className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
-            >
-              <span className="flex items-center gap-2">
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-                <span>{createdMessage}</span>
-              </span>
-              <Link to="/dashboard" className="underline underline-offset-2">
-                Dashboard
-              </Link>
             </div>
           )}
         </CardContent>

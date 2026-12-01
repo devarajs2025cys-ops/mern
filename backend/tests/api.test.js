@@ -10,10 +10,13 @@ let mongod;
 let server;
 let baseUrl;
 
-async function request(path, { method = 'GET', body } = {}) {
+async function request(path, { method = 'GET', body, token } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   const res = await fetch(`${baseUrl}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -82,7 +85,7 @@ describe('PulseWorks-AI MongoDB API', () => {
     assert.equal(removed.status, 200);
   });
 
-  it('registers and authenticates users in MongoDB without exposing passwords', async () => {
+  it('registers, authenticates, fetches /me, and updates profile in MongoDB', async () => {
     const reg = await request('/api/auth/register', {
       method: 'POST',
       body: {
@@ -105,5 +108,17 @@ describe('PulseWorks-AI MongoDB API', () => {
     });
     assert.equal(login.status, 200);
     assert.equal(login.data.user.fullName, 'Taylor Brooks');
+
+    const me = await request('/api/auth/me', { token: login.data.token });
+    assert.equal(me.status, 200);
+    assert.equal(me.data.user.email, 'taylor@pulseworks.ai');
+
+    const updated = await request('/api/auth/profile', {
+      method: 'PUT',
+      token: login.data.token,
+      body: { fullName: 'Taylor M. Brooks' },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.user.fullName, 'Taylor M. Brooks');
   });
 });

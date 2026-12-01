@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { AlertCircle } from 'lucide-react';
 import AppLogo from '@/components/AppLogo';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,30 +13,32 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { extractApiError, loginUser } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import { extractApiError } from '@/lib/api';
 
 export default function LoginPage() {
+  const { isAuthenticated, login } = useAuth();
+  const navigate = useNavigate();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [statusMessage, setStatusMessage] = useState('');
   const [forgotNotice, setForgotNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
     setForgotNotice('');
-    setStatusMessage('');
     setSubmitting(true);
 
     try {
-      const data = await loginUser({ email, password });
-      if (data?.token) {
-        localStorage.setItem('pulseworks_token', data.token);
-        localStorage.setItem('pulseworks_user', JSON.stringify(data.user));
-      }
-      setStatusMessage(`Signed in as ${data.user?.fullName || email}.`);
+      await login({ email, password });
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(extractApiError(err, 'Sign in failed.'));
     } finally {
@@ -47,7 +49,6 @@ export default function LoginPage() {
   function handleForgotPassword(event) {
     event.preventDefault();
     setError('');
-    setStatusMessage('');
     setForgotNotice(
       email
         ? `Password reset link sent to ${email}.`
@@ -132,21 +133,6 @@ export default function LoginPage() {
             >
               <AlertCircle className="size-4 shrink-0 text-rose-600" />
               <span>{error}</span>
-            </div>
-          )}
-
-          {statusMessage && (
-            <div
-              role="status"
-              className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
-            >
-              <span className="flex items-center gap-2">
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-                <span>{statusMessage}</span>
-              </span>
-              <Link to="/dashboard" className="underline underline-offset-2">
-                Dashboard
-              </Link>
             </div>
           )}
 

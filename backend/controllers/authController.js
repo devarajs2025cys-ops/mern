@@ -72,6 +72,37 @@ export async function login(req, res, next) {
   }
 }
 
+export async function getMe(req, res) {
+  return res.status(200).json({ user: sanitizeUser(req.user) });
+}
+
+export async function updateProfile(req, res, next) {
+  try {
+    const user = await User.findById(req.user._id).select('+password');
+    if (!user) {
+      res.status(404);
+      return next(new Error('User not found.'));
+    }
+
+    if (req.body?.fullName) {
+      user.fullName = String(req.body.fullName).trim();
+    }
+
+    if (req.body?.password) {
+      if (String(req.body.password).length < 6) {
+        res.status(400);
+        return next(new Error('Password must be at least 6 characters.'));
+      }
+      user.password = req.body.password;
+    }
+
+    const updated = await user.save();
+    return res.status(200).json({ user: sanitizeUser(updated) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function getUsers(_req, res, next) {
   try {
     const users = await User.find({})
