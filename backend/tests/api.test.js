@@ -145,13 +145,56 @@ describe('PulseWorks-AI MongoDB API', () => {
     assert.equal(downloadedReport.status, 200);
     assert.equal(await downloadedReport.text(), 'report-pdf-content');
 
+    // Replace report with a JPG image and verify previous file cleanup
+    const jpgForm = new FormData();
+    jpgForm.append(
+      'file',
+      new Blob(['fake-jpg-bytes'], { type: 'image/jpeg' }),
+      'completion-proof.jpg'
+    );
+    const replaceRes = await fetch(`${baseUrl}/api/tasks/${created.data.id}/report`, {
+      method: 'POST',
+      body: jpgForm,
+    });
+    const replaceJson = await replaceRes.json();
+    assert.equal(replaceRes.status, 200);
+    assert.equal(replaceJson.task.reportFile.originalName, 'completion-proof.jpg');
+    assert.equal(replaceJson.task.reportFile.mimeType, 'image/jpeg');
+
+    const oldPdfAfterReplace = await fetch(`${baseUrl}${reportJson.task.reportFile.url}`);
+    assert.equal(oldPdfAfterReplace.status, 404);
+
+    // Explicitly detach report via DELETE /api/tasks/:id/report
+    const deletedReport = await request(`/api/tasks/${created.data.id}/report`, {
+      method: 'DELETE',
+    });
+    assert.equal(deletedReport.status, 200);
+    assert.equal(deletedReport.data.task.reportFile, null);
+
+    const jpgAfterDelete = await fetch(`${baseUrl}${replaceJson.task.reportFile.url}`);
+    assert.equal(jpgAfterDelete.status, 404);
+
+    // Attach PNG report again, then verify deleting the task cleans up its file
+    const pngForm = new FormData();
+    pngForm.append(
+      'file',
+      new Blob(['fake-png-bytes'], { type: 'image/png' }),
+      'final-proof.png'
+    );
+    const pngRes = await fetch(`${baseUrl}/api/tasks/${created.data.id}/report`, {
+      method: 'POST',
+      body: pngForm,
+    });
+    const pngJson = await pngRes.json();
+    assert.equal(pngRes.status, 200);
+
     // Removing the task also cleans up its attached report file
     const removed = await request(`/api/tasks/${created.data.id}`, {
       method: 'DELETE',
     });
     assert.equal(removed.status, 200);
 
-    const removedFileRes = await fetch(`${baseUrl}${reportJson.task.reportFile.url}`);
+    const removedFileRes = await fetch(`${baseUrl}${pngJson.task.reportFile.url}`);
     assert.equal(removedFileRes.status, 404);
   });
 

@@ -65,6 +65,7 @@ export async function uploadFile(file) {
   formData.append('file', file);
   const response = await apiClient.post('/uploads', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 30000,
   });
   return response.data.file;
 }
@@ -74,6 +75,7 @@ export async function uploadTaskReport(taskId, file) {
   formData.append('file', file);
   const response = await apiClient.post(`/tasks/${taskId}/report`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 30000,
   });
   return response.data.task;
 }
