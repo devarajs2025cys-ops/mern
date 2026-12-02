@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  FileText,
+  FileUp,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -12,7 +18,17 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { createTask, extractApiError, updateTask } from '@/lib/api';
+import {
+  createTask,
+  extractApiError,
+  updateTask,
+  uploadTaskReport,
+} from '@/lib/api';
+import {
+  ACCEPTED_REPORT_ACCEPT,
+  formatReportSize,
+  validateReportFile,
+} from '@/lib/reportFile';
 import { EMPLOYEES, taskSchema } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
@@ -50,7 +66,17 @@ export default function CreateTaskForm({
   employees = EMPLOYEES,
 }) {
   const [submitError, setSubmitError] = useState('');
+  const [reportDraft, setReportDraft] = useState({
+    key: 'new',
+    file: null,
+    error: '',
+    version: 0,
+  });
   const isEditing = Boolean(editingTask);
+  const formKey = editingTask?.id || editingTask?._id || 'new';
+  const selectedReportFile = reportDraft.key === formKey ? reportDraft.file : null;
+  const reportError = reportDraft.key === formKey ? reportDraft.error : '';
+  const reportInputVersion = reportDraft.key === formKey ? reportDraft.version : 0;
 
   const {
     register,
@@ -82,25 +108,89 @@ export default function CreateTaskForm({
     ? [editingTask.assignedEmployee, ...employees]
     : employees;
 
+  const handleReportSelection = (event) => {
+    const file = event.target.files?.[0] || null;
+    if (!file) {
+      setReportDraft((prev) => ({
+        key: formKey,
+        file: null,
+        error: '',
+        version: prev.key === formKey ? prev.version : 0,
+      }));
+      return;
+    }
+
+    const validationError = validateReportFile(file);
+    if (validationError) {
+      event.target.value = '';
+      setReportDraft((prev) => ({
+        key: formKey,
+        file: null,
+        error: validationError,
+        version: prev.key === formKey ? prev.version + 1 : 1,
+      }));
+      return;
+    }
+
+    setReportDraft((prev) => ({
+      key: formKey,
+      file,
+      error: '',
+      version: prev.key === formKey ? prev.version : 0,
+    }));
+  };
+
+  const clearSelectedReport = () => {
+    setReportDraft((prev) => ({
+      key: formKey,
+      file: null,
+      error: '',
+      version: prev.key === formKey ? prev.version + 1 : 1,
+    }));
+  };
+
   const onSubmit = async (data) => {
     setSubmitError('');
+    let savedTask = null;
     try {
       if (isEditing) {
         const taskId = editingTask.id || editingTask._id;
-        const updatedTask = await updateTask(taskId, data);
-        console.log('Updated Task:', updatedTask);
+        savedTask = await updateTask(taskId, data);
+        if (selectedReportFile) {
+          savedTask = await uploadTaskReport(savedTask.id || savedTask._id, selectedReportFile);
+        }
+        console.log('Updated Task:', savedTask);
+        clearSelectedReport();
         if (onTaskUpdated) {
-          onTaskUpdated(updatedTask);
+          onTaskUpdated(savedTask);
         }
       } else {
         console.log('Submitted Task:', data);
-        const savedTask = await createTask(data);
+        savedTask = await createTask(data);
+        if (selectedReportFile) {
+          savedTask = await uploadTaskReport(savedTask.id || savedTask._id, selectedReportFile);
+        }
+        clearSelectedReport();
         if (onTaskCreated) {
           onTaskCreated(savedTask);
         }
         reset(EMPTY_VALUES);
       }
     } catch (err) {
+      if (savedTask) {
+        clearSelectedReport();
+        if (isEditing && onTaskUpdated) {
+          onTaskUpdated(savedTask);
+        } else if (!isEditing && onTaskCreated) {
+          onTaskCreated(savedTask);
+          reset(EMPTY_VALUES);
+        }
+        setSubmitError(
+          `Task was saved, but report upload failed: ${extractApiError(err, 'Could not upload report.')}`
+        );
+        return;
+      }
+
       setSubmitError(
         extractApiError(
           err,
@@ -232,6 +322,67 @@ export default function CreateTaskForm({
               </select>
               <FieldError message={errors.status?.message} />
             </div>
+          </div>
+
+          <div>
+            <Label htmlFor="task-report-file" className="text-zinc-700">
+              Task Report <span className="font-normal text-zinc-500">(Optional &bull; PDF, JPG, PNG, max 10 MB)</span>
+            </Label>
+
+            {isEditing && editingTask?.reportFile && !selectedReportFile && (
+              <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-700">
+                <FileText className="size-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                <span className="truncate">
+                  Current report:{' '}
+                  <a
+                    href={editingTask.reportFile.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-zinc-900 underline"
+                  >
+                    {editingTask.reportFile.originalName}
+                  </a>{' '}
+                  ({formatReportSize(editingTask.reportFile.size)})
+                </span>
+              </div>
+            )}
+
+            <div className="mt-1.5 flex items-center gap-2">
+              <label
+                htmlFor="task-report-file"
+                className="flex h-10 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 text-xs text-zinc-700 hover:border-zinc-500 hover:bg-zinc-100"
+              >
+                <FileUp className="size-4 shrink-0 text-zinc-600" aria-hidden="true" />
+                <span className="truncate">
+                  {selectedReportFile
+                    ? `${selectedReportFile.name} (${formatReportSize(selectedReportFile.size)})`
+                    : isEditing && editingTask?.reportFile
+                      ? 'Choose replacement report (PDF, JPG, PNG)...'
+                      : 'Attach completion report (PDF, JPG, PNG)...'}
+                </span>
+                <input
+                  key={`${formKey}-${reportInputVersion}`}
+                  id="task-report-file"
+                  type="file"
+                  accept={ACCEPTED_REPORT_ACCEPT}
+                  onChange={handleReportSelection}
+                  className="sr-only"
+                />
+              </label>
+
+              {selectedReportFile && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={clearSelectedReport}
+                  className="h-10 border-zinc-300 text-xs text-zinc-700"
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+            <FieldError message={reportError} />
           </div>
 
           <div className="flex gap-2">

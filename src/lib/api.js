@@ -69,6 +69,20 @@ export async function uploadFile(file) {
   return response.data.file;
 }
 
+export async function uploadTaskReport(taskId, file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await apiClient.post(`/tasks/${taskId}/report`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data.task;
+}
+
+export async function deleteTaskReport(taskId) {
+  const response = await apiClient.delete(`/tasks/${taskId}/report`);
+  return response.data.task;
+}
+
 export async function fetchUsers() {
   const response = await apiClient.get('/users');
   return response.data;

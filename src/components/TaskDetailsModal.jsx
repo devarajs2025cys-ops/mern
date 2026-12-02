@@ -1,4 +1,5 @@
 import { Calendar, Pencil, User, X } from 'lucide-react';
+import FileUpload from '@/components/FileUpload';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -14,7 +15,7 @@ const STATUS_VARIANTS = {
   Completed: 'success',
 };
 
-export default function TaskDetailsModal({ task, onClose, onEdit }) {
+export default function TaskDetailsModal({ task, onClose, onEdit, onTaskUpdated }) {
   if (!task) return null;
 
   return (
@@ -24,7 +25,7 @@ export default function TaskDetailsModal({ task, onClose, onEdit }) {
       aria-label="Task details"
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4"
     >
-      <div className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-zinc-200 bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between gap-3 border-b border-zinc-100 pb-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -69,6 +70,8 @@ export default function TaskDetailsModal({ task, onClose, onEdit }) {
               <dd className="mt-1 font-medium text-zinc-900">{task.dueDate}</dd>
             </div>
           </dl>
+
+          <FileUpload task={task} onTaskUpdated={onTaskUpdated} />
 
           {task.updatedAt && (
             <p className="text-[11px] text-zinc-400">

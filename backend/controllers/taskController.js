@@ -1,5 +1,17 @@
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import mongoose from 'mongoose';
+import { UPLOAD_DIRECTORY } from '../config/uploadConfig.js';
 import Task from '../models/Task.js';
+
+async function safeUnlinkReport(filename) {
+  if (!filename) return;
+  try {
+    await unlink(join(UPLOAD_DIRECTORY, filename));
+  } catch {
+    // Ignore missing files on disk
+  }
+}
 
 function formatTask(doc) {
   return {
@@ -12,6 +24,7 @@ function formatTask(doc) {
     dueDate: doc.dueDate,
     status: doc.status,
     completed: doc.completed,
+    reportFile: doc.reportFile || null,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -110,6 +123,79 @@ export async function updateTask(req, res, next) {
   }
 }
 
+export async function uploadTaskReport(req, res, next) {
+  if (!req.file) {
+    res.status(400);
+    return next(new Error('A report file (PDF, JPG, JPEG, or PNG) is required.'));
+  }
+
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    await safeUnlinkReport(req.file.filename);
+    res.status(400);
+    return next(new Error('Invalid task identifier.'));
+  }
+
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      await safeUnlinkReport(req.file.filename);
+      res.status(404);
+      return next(new Error('Task not found.'));
+    }
+
+    const previousFilename = task.reportFile?.filename;
+    task.reportFile = {
+      originalName: req.file.originalname,
+      filename: req.file.filename,
+      mimeType: req.file.mimetype,
+      size: req.file.size,
+      url: `/api/uploads/files/${req.file.filename}`,
+      uploadedAt: new Date(),
+    };
+
+    const updated = await task.save();
+
+    if (previousFilename && previousFilename !== req.file.filename) {
+      await safeUnlinkReport(previousFilename);
+    }
+
+    return res.status(200).json({
+      message: 'Task report uploaded successfully.',
+      task: formatTask(updated),
+    });
+  } catch (err) {
+    await safeUnlinkReport(req.file.filename);
+    return next(err);
+  }
+}
+
+export async function deleteTaskReport(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    return next(new Error('Invalid task identifier.'));
+  }
+
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      res.status(404);
+      return next(new Error('Task not found.'));
+    }
+
+    const filename = task.reportFile?.filename;
+    task.reportFile = null;
+    const updated = await task.save();
+    await safeUnlinkReport(filename);
+
+    return res.status(200).json({
+      message: 'Task report removed.',
+      task: formatTask(updated),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function deleteTask(req, res, next) {
   if (!mongoose.isValidObjectId(req.params.id)) {
     res.status(400);
@@ -122,6 +208,7 @@ export async function deleteTask(req, res, next) {
       res.status(404);
       return next(new Error('Task not found.'));
     }
+    await safeUnlinkReport(deleted.reportFile?.filename);
     return res.status(200).json({ message: 'Task deleted.', id: req.params.id });
   } catch (err) {
     return next(err);

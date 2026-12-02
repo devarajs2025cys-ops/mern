@@ -125,10 +125,34 @@ describe('PulseWorks-AI MongoDB API', () => {
     assert.equal(toggled.data.status, 'Completed');
     assert.equal(toggled.data.completed, true);
 
+    // Attach completion report (PDF) directly to the task
+    const reportForm = new FormData();
+    reportForm.append(
+      'file',
+      new Blob(['report-pdf-content'], { type: 'application/pdf' }),
+      'completion-report.pdf'
+    );
+    const reportRes = await fetch(`${baseUrl}/api/tasks/${created.data.id}/report`, {
+      method: 'POST',
+      body: reportForm,
+    });
+    const reportJson = await reportRes.json();
+    assert.equal(reportRes.status, 200);
+    assert.equal(reportJson.task.reportFile.originalName, 'completion-report.pdf');
+    assert.equal(reportJson.task.reportFile.mimeType, 'application/pdf');
+
+    const downloadedReport = await fetch(`${baseUrl}${reportJson.task.reportFile.url}`);
+    assert.equal(downloadedReport.status, 200);
+    assert.equal(await downloadedReport.text(), 'report-pdf-content');
+
+    // Removing the task also cleans up its attached report file
     const removed = await request(`/api/tasks/${created.data.id}`, {
       method: 'DELETE',
     });
     assert.equal(removed.status, 200);
+
+    const removedFileRes = await fetch(`${baseUrl}${reportJson.task.reportFile.url}`);
+    assert.equal(removedFileRes.status, 404);
   });
 
   it('performs sanitized User CRUD (/api/users) without exposing passwords', async () => {

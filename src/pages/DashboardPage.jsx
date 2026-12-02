@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Circle,
   Eye,
+  FileText,
   Pencil,
   Plus,
   RefreshCw,
@@ -99,6 +100,9 @@ export default function DashboardPage() {
       setTasks((prev) =>
         prev.map((item) => ((item.id || item._id) === taskId ? updated : item))
       );
+      setDetailsTask((prev) =>
+        prev && (prev.id || prev._id) === taskId ? updated : prev
+      );
     } catch (err) {
       setError(extractApiError(err, 'Could not update task status.'));
     } finally {
@@ -112,6 +116,12 @@ export default function DashboardPage() {
     try {
       await deleteTask(taskId);
       setTasks((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
+      setDetailsTask((prev) =>
+        prev && (prev.id || prev._id) === taskId ? null : prev
+      );
+      setEditingTask((prev) =>
+        prev && (prev.id || prev._id) === taskId ? null : prev
+      );
     } catch (err) {
       setError(extractApiError(err, 'Could not delete task.'));
     } finally {
@@ -124,7 +134,23 @@ export default function DashboardPage() {
     setTasks((prev) =>
       prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
     );
+    setDetailsTask((prev) =>
+      prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
+    );
     setEditingTask(null);
+  };
+
+  const handleReportUpdated = (updatedTask) => {
+    const updatedId = updatedTask.id || updatedTask._id;
+    setTasks((prev) =>
+      prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
+    );
+    setDetailsTask((prev) =>
+      prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
+    );
+    setEditingTask((prev) =>
+      prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
+    );
   };
 
   const employeeOptions = Array.from(
@@ -292,6 +318,28 @@ export default function DashboardPage() {
                         </button>
 
                         <div className="flex shrink-0 items-center gap-1">
+                          {task.reportFile ? (
+                            <a
+                              href={task.reportFile.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`View report for ${task.title}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
+                            >
+                              <FileText className="size-3 text-emerald-600" aria-hidden="true" />
+                              Report
+                            </a>
+                          ) : task.completed ? (
+                            <button
+                              type="button"
+                              onClick={() => setDetailsTask(task)}
+                              aria-label={`Upload report for ${task.title}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-dashed border-zinc-300 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:border-zinc-500 hover:bg-zinc-50"
+                            >
+                              <FileText className="size-3 text-zinc-500" aria-hidden="true" />
+                              Upload Report
+                            </button>
+                          ) : null}
                           <Badge variant={task.completed ? 'success' : 'outline'}>
                             {task.status}
                           </Badge>
@@ -388,6 +436,7 @@ export default function DashboardPage() {
         task={detailsTask}
         onClose={() => setDetailsTask(null)}
         onEdit={(task) => setEditingTask(task)}
+        onTaskUpdated={handleReportUpdated}
       />
 
       {editingTask && (

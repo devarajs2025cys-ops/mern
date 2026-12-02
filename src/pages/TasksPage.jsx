@@ -64,8 +64,24 @@ export default function TasksPage() {
     setTasks((prev) =>
       prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
     );
+    setDetailsTask((prev) =>
+      prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
+    );
     setEditingTask(null);
     setLastSubmitted(updatedTask);
+  };
+
+  const handleReportUpdated = (updatedTask) => {
+    const updatedId = updatedTask.id || updatedTask._id;
+    setTasks((prev) =>
+      prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
+    );
+    setDetailsTask((prev) =>
+      prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
+    );
+    setEditingTask((prev) =>
+      prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
+    );
   };
 
   const handleStartEdit = (task) => {
@@ -81,6 +97,9 @@ export default function TasksPage() {
       setTasks((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
       if ((editingTask?.id || editingTask?._id) === taskId) {
         setEditingTask(null);
+      }
+      if ((detailsTask?.id || detailsTask?._id) === taskId) {
+        setDetailsTask(null);
       }
     } catch (err) {
       setLoadError(extractApiError(err, 'Could not delete task.'));
@@ -107,8 +126,6 @@ export default function TasksPage() {
           lastSubmitted={lastSubmitted}
           employees={employees}
         />
-
-        <FileUpload />
 
         {loadError && (
           <p role="alert" className="text-xs font-medium text-rose-600">
@@ -178,6 +195,8 @@ export default function TasksPage() {
                       </button>
                     </div>
                   </div>
+
+                  <FileUpload task={task} onTaskUpdated={handleReportUpdated} compact />
                 </div>
               );
             })}
@@ -189,6 +208,7 @@ export default function TasksPage() {
         task={detailsTask}
         onClose={() => setDetailsTask(null)}
         onEdit={handleStartEdit}
+        onTaskUpdated={handleReportUpdated}
       />
     </main>
   );

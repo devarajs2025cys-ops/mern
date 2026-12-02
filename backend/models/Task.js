@@ -1,5 +1,17 @@
 import mongoose from 'mongoose';
 
+const reportFileSchema = new mongoose.Schema(
+  {
+    originalName: { type: String, required: true },
+    filename: { type: String, required: true },
+    mimeType: { type: String, required: true },
+    size: { type: Number, required: true },
+    url: { type: String, required: true },
+    uploadedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const taskSchema = new mongoose.Schema(
   {
     title: {
@@ -41,6 +53,10 @@ const taskSchema = new mongoose.Schema(
     completed: {
       type: Boolean,
       default: false,
+    },
+    reportFile: {
+      type: reportFileSchema,
+      default: null,
     },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
