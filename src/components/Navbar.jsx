@@ -24,6 +24,7 @@ export default function Navbar() {
   };
 
   const userInitial = user?.fullName?.[0]?.toUpperCase() || 'U';
+  const avatarUrl = user?.profileImage?.secure_url;
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white/95 backdrop-blur-sm">
@@ -69,9 +70,17 @@ export default function Navbar() {
                   )
                 }
               >
-                <span className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
-                  {userInitial}
-                </span>
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={user.fullName}
+                    className="size-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
+                    {userInitial}
+                  </span>
+                )}
                 <span className="max-w-36 truncate">{user.fullName}</span>
               </NavLink>
               <Button

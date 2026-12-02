@@ -35,8 +35,18 @@ export async function fetchTasks() {
   return response.data;
 }
 
+export async function getTaskById(id) {
+  const response = await apiClient.get(`/tasks/${id}`);
+  return response.data;
+}
+
 export async function createTask(payload) {
   const response = await apiClient.post('/tasks', payload);
+  return response.data;
+}
+
+export async function updateTask(id, payload) {
+  const response = await apiClient.put(`/tasks/${id}`, payload);
   return response.data;
 }
 
@@ -50,8 +60,32 @@ export async function deleteTask(id) {
   return response.data;
 }
 
+export async function uploadFile(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await apiClient.post('/uploads', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data.file;
+}
+
 export async function fetchUsers() {
-  const response = await apiClient.get('/auth/users');
+  const response = await apiClient.get('/users');
+  return response.data;
+}
+
+export async function createUser(payload) {
+  const response = await apiClient.post('/users', payload);
+  return response.data;
+}
+
+export async function updateUser(id, payload) {
+  const response = await apiClient.put(`/users/${id}`, payload);
+  return response.data;
+}
+
+export async function deleteUser(id) {
+  const response = await apiClient.delete(`/users/${id}`);
   return response.data;
 }
 
@@ -72,5 +106,19 @@ export async function fetchMe() {
 
 export async function updateUserProfile(payload) {
   const response = await apiClient.put('/auth/profile', payload);
+  return response.data;
+}
+
+export async function uploadProfileImage(file) {
+  const formData = new FormData();
+  formData.append('image', file);
+  const response = await apiClient.post('/auth/profile/image', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data;
+}
+
+export async function deleteProfileImage() {
+  const response = await apiClient.delete('/auth/profile/image');
   return response.data;
 }

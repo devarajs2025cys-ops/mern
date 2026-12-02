@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -12,9 +12,18 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { createTask, extractApiError } from '@/lib/api';
+import { createTask, extractApiError, updateTask } from '@/lib/api';
 import { EMPLOYEES, taskSchema } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
+
+const EMPTY_VALUES = {
+  title: '',
+  description: '',
+  assignedEmployee: '',
+  priority: '',
+  dueDate: '',
+  status: '',
+};
 
 const selectClassName =
   'flex h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-zinc-900 focus-visible:ring-3 focus-visible:ring-zinc-900/15 aria-invalid:border-destructive aria-invalid:ring-destructive/20';
@@ -30,14 +39,18 @@ function FieldError({ message }) {
 }
 
 /**
- * Create New Task Form powered by React Hook Form, Zod, and MongoDB API persistence.
+ * Reusable Task Form supporting Create and Edit modes with RHF, Zod, and MongoDB persistence.
  */
 export default function CreateTaskForm({
   onTaskCreated,
+  onTaskUpdated,
+  editingTask = null,
+  onCancelEdit,
   lastSubmitted,
   employees = EMPLOYEES,
 }) {
   const [submitError, setSubmitError] = useState('');
+  const isEditing = Boolean(editingTask);
 
   const {
     register,
@@ -46,36 +59,74 @@ export default function CreateTaskForm({
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(taskSchema),
-    defaultValues: {
-      title: '',
-      description: '',
-      assignedEmployee: '',
-      priority: '',
-      dueDate: '',
-      status: '',
-    },
+    defaultValues: EMPTY_VALUES,
   });
+
+  useEffect(() => {
+    if (editingTask) {
+      reset({
+        title: editingTask.title || '',
+        description: editingTask.description || '',
+        assignedEmployee: editingTask.assignedEmployee || '',
+        priority: editingTask.priority || '',
+        dueDate: editingTask.dueDate || '',
+        status: editingTask.status || 'Pending',
+      });
+    } else {
+      reset(EMPTY_VALUES);
+    }
+  }, [editingTask, reset]);
+
+  const employeeOptions = editingTask?.assignedEmployee &&
+    !employees.includes(editingTask.assignedEmployee)
+    ? [editingTask.assignedEmployee, ...employees]
+    : employees;
 
   const onSubmit = async (data) => {
     setSubmitError('');
-    console.log('Submitted Task:', data);
     try {
-      const savedTask = await createTask(data);
-      if (onTaskCreated) {
-        onTaskCreated(savedTask);
+      if (isEditing) {
+        const taskId = editingTask.id || editingTask._id;
+        const updatedTask = await updateTask(taskId, data);
+        console.log('Updated Task:', updatedTask);
+        if (onTaskUpdated) {
+          onTaskUpdated(updatedTask);
+        }
+      } else {
+        console.log('Submitted Task:', data);
+        const savedTask = await createTask(data);
+        if (onTaskCreated) {
+          onTaskCreated(savedTask);
+        }
+        reset(EMPTY_VALUES);
       }
-      reset();
     } catch (err) {
-      setSubmitError(extractApiError(err, 'Could not save task to MongoDB.'));
+      setSubmitError(
+        extractApiError(
+          err,
+          isEditing ? 'Could not update task in MongoDB.' : 'Could not save task to MongoDB.'
+        )
+      );
     }
   };
 
   return (
     <Card className="border-zinc-200 bg-white shadow-sm">
-      <CardHeader className="border-b border-zinc-100 pb-4">
+      <CardHeader className="flex flex-row items-center justify-between border-b border-zinc-100 pb-4">
         <CardTitle className="text-lg font-semibold text-zinc-900">
-          Create New Task
+          {isEditing ? 'Edit Task' : 'Create New Task'}
         </CardTitle>
+        {isEditing && onCancelEdit && (
+          <button
+            type="button"
+            onClick={onCancelEdit}
+            aria-label="Cancel editing"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+            Cancel
+          </button>
+        )}
       </CardHeader>
 
       <CardContent>
@@ -121,7 +172,7 @@ export default function CreateTaskForm({
                 {...register('assignedEmployee')}
               >
                 <option value="">Select employee...</option>
-                {employees.map((employee) => (
+                {employeeOptions.map((employee) => (
                   <option key={employee} value={employee}>
                     {employee}
                   </option>
@@ -183,13 +234,31 @@ export default function CreateTaskForm({
             </div>
           </div>
 
-          <Button
-            type="submit"
-            disabled={isSubmitting}
-            className="h-10 w-full bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
-          >
-            {isSubmitting ? 'Saving...' : 'Create Task'}
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="h-10 flex-1 bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
+            >
+              {isSubmitting
+                ? isEditing
+                  ? 'Updating...'
+                  : 'Saving...'
+                : isEditing
+                  ? 'Update Task'
+                  : 'Create Task'}
+            </Button>
+            {isEditing && onCancelEdit && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onCancelEdit}
+                className="h-10 border-zinc-300 text-zinc-700"
+              >
+                Cancel
+              </Button>
+            )}
+          </div>
         </form>
 
         {submitError && (
@@ -202,7 +271,7 @@ export default function CreateTaskForm({
           </div>
         )}
 
-        {lastSubmitted && !submitError && (
+        {lastSubmitted && !submitError && !isEditing && (
           <div
             role="status"
             className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"

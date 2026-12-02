@@ -3,10 +3,12 @@ import { AuthContext } from '@/context/AuthContextValue';
 import {
   TOKEN_STORAGE_KEY,
   USER_STORAGE_KEY,
+  deleteProfileImage,
   fetchMe,
   loginUser,
   registerUser,
   updateUserProfile,
+  uploadProfileImage,
 } from '@/lib/api';
 
 function readStoredUser() {
@@ -97,6 +99,20 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
+  const uploadAvatar = async (file) => {
+    const data = await uploadProfileImage(file);
+    persistAuth(data.user);
+    setUser(data.user);
+    return data.user;
+  };
+
+  const removeAvatar = async () => {
+    const data = await deleteProfileImage();
+    persistAuth(data.user);
+    setUser(data.user);
+    return data.user;
+  };
+
   const logout = () => {
     clearAuthStorage();
     setUser(null);
@@ -112,6 +128,8 @@ export function AuthProvider({ children }) {
         register,
         logout,
         updateProfile,
+        uploadAvatar,
+        removeAvatar,
       }}
     >
       {children}

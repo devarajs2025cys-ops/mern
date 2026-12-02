@@ -11,7 +11,7 @@ export function uploadFile(req, res, next) {
       filename: req.file.filename,
       mimeType: req.file.mimetype,
       size: req.file.size,
-      url: `/uploads/${req.file.filename}`,
+      url: `/api/uploads/files/${req.file.filename}`,
     },
   });
 }

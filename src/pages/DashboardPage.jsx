@@ -4,18 +4,15 @@ import {
   AlertCircle,
   CheckCircle2,
   Circle,
+  Eye,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
   Users,
 } from 'lucide-react';
-import {
-  deleteTask,
-  extractApiError,
-  fetchTasks,
-  fetchUsers,
-  toggleTaskStatus,
-} from '@/lib/api';
+import CreateTaskForm from '@/components/CreateTaskForm';
+import TaskDetailsModal from '@/components/TaskDetailsModal';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -25,6 +22,14 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  deleteTask,
+  extractApiError,
+  fetchTasks,
+  fetchUsers,
+  toggleTaskStatus,
+} from '@/lib/api';
+import { EMPLOYEES } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
 async function fetchDashboardPayload() {
@@ -44,6 +49,8 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const [editingTask, setEditingTask] = useState(null);
+  const [detailsTask, setDetailsTask] = useState(null);
 
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
@@ -111,6 +118,18 @@ export default function DashboardPage() {
       setBusyId(null);
     }
   };
+
+  const handleTaskUpdated = (updatedTask) => {
+    const updatedId = updatedTask.id || updatedTask._id;
+    setTasks((prev) =>
+      prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
+    );
+    setEditingTask(null);
+  };
+
+  const employeeOptions = Array.from(
+    new Set([...users.map((u) => u.fullName), ...EMPLOYEES])
+  );
 
   const completedCount = tasks.filter((t) => t.completed).length;
 
@@ -217,7 +236,7 @@ export default function DashboardPage() {
                 MongoDB Tasks
               </CardTitle>
               <CardDescription className="text-xs text-zinc-500">
-                Click any task to toggle status via Axios PATCH
+                Toggle completion or edit/inspect any task
               </CardDescription>
             </CardHeader>
 
@@ -272,10 +291,26 @@ export default function DashboardPage() {
                           </div>
                         </button>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1">
                           <Badge variant={task.completed ? 'success' : 'outline'}>
                             {task.status}
                           </Badge>
+                          <button
+                            type="button"
+                            onClick={() => setDetailsTask(task)}
+                            aria-label={`Details for ${task.title}`}
+                            className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+                          >
+                            <Eye className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTask(task)}
+                            aria-label={`Edit ${task.title}`}
+                            className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+                          >
+                            <Pencil className="size-3.5" />
+                          </button>
                           <button
                             type="button"
                             disabled={busyId === taskId}
@@ -322,11 +357,24 @@ export default function DashboardPage() {
               ) : (
                 <ul className="divide-y divide-zinc-100">
                   {users.map((user) => (
-                    <li key={user.id} className="py-3">
-                      <p className="text-sm font-medium text-zinc-900">
-                        {user.fullName}
-                      </p>
-                      <p className="text-xs text-zinc-500">{user.email}</p>
+                    <li key={user.id} className="flex items-center gap-3 py-3">
+                      {user.profileImage?.secure_url ? (
+                        <img
+                          src={user.profileImage.secure_url}
+                          alt={user.fullName}
+                          className="size-8 rounded-full border border-zinc-200 object-cover"
+                        />
+                      ) : (
+                        <span className="flex size-8 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
+                          {user.fullName?.[0]?.toUpperCase() || 'U'}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-zinc-900">
+                          {user.fullName}
+                        </p>
+                        <p className="truncate text-xs text-zinc-500">{user.email}</p>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -335,6 +383,30 @@ export default function DashboardPage() {
           </Card>
         </div>
       </div>
+
+      <TaskDetailsModal
+        task={detailsTask}
+        onClose={() => setDetailsTask(null)}
+        onEdit={(task) => setEditingTask(task)}
+      />
+
+      {editingTask && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit task"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4"
+        >
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto">
+            <CreateTaskForm
+              editingTask={editingTask}
+              onTaskUpdated={handleTaskUpdated}
+              onCancelEdit={() => setEditingTask(null)}
+              employees={employeeOptions}
+            />
+          </div>
+        </div>
+      )}
     </main>
   );
 }

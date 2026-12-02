@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, LogOut } from 'lucide-react';
+import { AlertCircle, Camera, CheckCircle2, LogOut, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,15 +16,27 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/hooks/useAuth';
 import { extractApiError } from '@/lib/api';
 
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const ALLOWED_AVATAR_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_AVATAR_EXTS = /\.(jpe?g|png|webp)$/i;
+
 export default function ProfilePage() {
-  const { user, isAuthenticated, updateProfile, logout } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    updateProfile,
+    uploadAvatar,
+    removeAvatar,
+    logout,
+  } = useAuth();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [savedMessage, setSavedMessage] = useState('');
   const [error, setError] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
@@ -33,7 +45,7 @@ export default function ProfilePage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
-    setSaved(false);
+    setSavedMessage('');
     setError('');
     try {
       await updateProfile({
@@ -41,11 +53,54 @@ export default function ProfilePage() {
         ...(password ? { password } : {}),
       });
       setPassword('');
-      setSaved(true);
+      setSavedMessage('Profile updated in MongoDB.');
     } catch (err) {
       setError(extractApiError(err, 'Unable to update profile.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleAvatarChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setError('');
+    setSavedMessage('');
+
+    if (!ALLOWED_AVATAR_TYPES.has(file.type) || !ALLOWED_AVATAR_EXTS.test(file.name)) {
+      setError('Only JPG, JPEG, PNG, and WEBP images are allowed.');
+      return;
+    }
+
+    if (file.size > MAX_AVATAR_BYTES) {
+      setError('Profile image must not exceed 2 MB.');
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      await uploadAvatar(file);
+      setSavedMessage('Profile photo uploaded to Cloudinary.');
+    } catch (err) {
+      setError(extractApiError(err, 'Could not upload profile photo.'));
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setError('');
+    setSavedMessage('');
+    setUploadingAvatar(true);
+    try {
+      await removeAvatar();
+      setSavedMessage('Profile photo removed.');
+    } catch (err) {
+      setError(extractApiError(err, 'Could not remove profile photo.'));
+    } finally {
+      setUploadingAvatar(false);
     }
   };
 
@@ -55,6 +110,7 @@ export default function ProfilePage() {
   };
 
   const initial = user?.fullName?.[0]?.toUpperCase() || 'U';
+  const avatarUrl = user?.profileImage?.secure_url;
 
   return (
     <main className="min-h-[calc(100svh-140px)] bg-zinc-50 px-4 py-10 sm:px-6">
@@ -63,9 +119,17 @@ export default function ProfilePage() {
           <CardHeader className="border-b border-zinc-100 pb-5">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
-                <span className="flex size-12 items-center justify-center rounded-full bg-zinc-900 text-base font-bold text-white">
-                  {initial}
-                </span>
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={user.fullName}
+                    className="size-12 rounded-full border border-zinc-200 object-cover"
+                  />
+                ) : (
+                  <span className="flex size-12 items-center justify-center rounded-full bg-zinc-900 text-base font-bold text-white">
+                    {initial}
+                  </span>
+                )}
                 <div>
                   <CardTitle className="text-xl font-bold text-zinc-900">
                     {user.fullName}
@@ -81,7 +145,42 @@ export default function ProfilePage() {
             </div>
           </CardHeader>
 
-          <CardContent>
+          <CardContent className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+              <div>
+                <p className="text-xs font-medium text-zinc-900">Profile Photo</p>
+                <p className="text-[11px] text-zinc-500">
+                  JPG, JPEG, PNG, or WEBP up to 2 MB
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100">
+                  <Camera className="size-3.5" aria-hidden="true" />
+                  {uploadingAvatar ? 'Uploading...' : avatarUrl ? 'Change' : 'Upload'}
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    disabled={uploadingAvatar}
+                    onChange={handleAvatarChange}
+                    className="sr-only"
+                  />
+                </label>
+                {avatarUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={uploadingAvatar}
+                    onClick={handleRemoveAvatar}
+                    className="h-7 gap-1 border-zinc-300 text-xs text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="size-3" aria-hidden="true" />
+                    Remove
+                  </Button>
+                )}
+              </div>
+            </div>
+
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="profile-name" className="text-zinc-700">
@@ -125,20 +224,20 @@ export default function ProfilePage() {
             {error && (
               <div
                 role="alert"
-                className="mt-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+                className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
               >
                 <AlertCircle className="size-4 shrink-0 text-rose-600" />
                 <span>{error}</span>
               </div>
             )}
 
-            {saved && (
+            {savedMessage && (
               <div
                 role="status"
-                className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
+                className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
               >
                 <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-                <span>Profile updated in MongoDB.</span>
+                <span>{savedMessage}</span>
               </div>
             )}
           </CardContent>

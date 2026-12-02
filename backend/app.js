@@ -1,19 +1,26 @@
 import express from 'express';
 import cors from 'cors';
-import helmet from 'helmet';
 import mongoose from 'mongoose';
 import corsConfig from './config/corsConfig.js';
+import helmetConfig from './config/helmetConfig.js';
 import { UPLOAD_DIRECTORY } from './config/uploadConfig.js';
+import { sanitizeInput } from './middleware/sanitizeMiddleware.js';
 import authRoutes from './routes/authRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
+import userRoutes from './routes/userRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 
 const app = express();
 
-app.use(helmet());
+app.use(helmetConfig);
 app.use(cors(corsConfig));
 app.use(express.json({ limit: '1mb' }));
+app.use(sanitizeInput);
 app.use('/uploads', express.static(UPLOAD_DIRECTORY, { index: false }));
+app.use(
+  '/api/uploads/files',
+  express.static(UPLOAD_DIRECTORY, { index: false, fallthrough: false })
+);
 
 app.get('/api/health', (_req, res) => {
   res.status(200).json({
@@ -26,6 +33,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);
+app.use('/api/users', userRoutes);
 app.use('/api/uploads', uploadRoutes);
 
 app.use((req, res, next) => {
@@ -35,14 +43,14 @@ app.use((req, res, next) => {
 
 // Express requires all 4 parameters to identify error-handling middleware
 // eslint-disable-next-line no-unused-vars
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   let statusCode =
     err.statusCode || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
   let message = err.message || 'Internal server error';
 
   if (err.code === 'LIMIT_FILE_SIZE') {
     statusCode = 413;
-    message = 'File size must not exceed 10 MB.';
+    message = `File size must not exceed ${req.uploadMaxSizeMb || 10} MB.`;
   } else if (typeof err.code === 'string' && err.code.startsWith('LIMIT_')) {
     statusCode = 400;
     message = 'Only one file can be uploaded at a time.';

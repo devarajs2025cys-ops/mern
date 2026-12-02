@@ -26,6 +26,24 @@ export async function getTasks(_req, res, next) {
   }
 }
 
+export async function getTaskById(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    return next(new Error('Invalid task identifier.'));
+  }
+
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      res.status(404);
+      return next(new Error('Task not found.'));
+    }
+    return res.status(200).json(formatTask(task));
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function createTask(req, res, next) {
   try {
     const {
@@ -69,9 +87,11 @@ export async function updateTask(req, res, next) {
     const { status, completed, title, description, assignedEmployee, priority, dueDate } =
       req.body ?? {};
 
-    if (title !== undefined) task.title = title;
-    if (description !== undefined) task.description = description;
-    if (assignedEmployee !== undefined) task.assignedEmployee = assignedEmployee;
+    if (title !== undefined) task.title = String(title).trim();
+    if (description !== undefined) task.description = String(description).trim();
+    if (assignedEmployee !== undefined) {
+      task.assignedEmployee = String(assignedEmployee).trim();
+    }
     if (priority !== undefined) task.priority = priority;
     if (dueDate !== undefined) task.dueDate = dueDate;
 

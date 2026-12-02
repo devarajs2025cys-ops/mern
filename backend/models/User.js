@@ -29,6 +29,10 @@ const userSchema = new mongoose.Schema(
       enum: ['member', 'admin'],
       default: 'member',
     },
+    profileImage: {
+      secure_url: { type: String, default: '' },
+      public_id: { type: String, default: '' },
+    },
   },
   { timestamps: true }
 );
