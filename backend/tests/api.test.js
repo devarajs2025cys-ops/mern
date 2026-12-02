@@ -1,9 +1,12 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { unlink } from 'node:fs/promises';
 import http from 'node:http';
+import { join } from 'node:path';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import app from '../app.js';
+import { UPLOAD_DIRECTORY } from '../config/uploadConfig.js';
 import { seedDatabase } from '../data/seedData.js';
 
 let mongod;
@@ -83,6 +86,60 @@ describe('PulseWorks-AI MongoDB API', () => {
       method: 'DELETE',
     });
     assert.equal(removed.status, 200);
+  });
+
+  it('uploads supported files and rejects unsupported file types', async () => {
+    const supportedFiles = [
+      { name: 'sample.jpg', type: 'image/jpeg' },
+      { name: 'sample.jpeg', type: 'image/jpeg' },
+      { name: 'sample.png', type: 'image/png' },
+      { name: 'sample.pdf', type: 'application/pdf' },
+    ];
+
+    for (const supportedFile of supportedFiles) {
+      const formData = new FormData();
+      formData.append(
+        'file',
+        new Blob(['sample file'], { type: supportedFile.type }),
+        supportedFile.name
+      );
+
+      const uploaded = await fetch(`${baseUrl}/api/uploads`, {
+        method: 'POST',
+        body: formData,
+      });
+      const uploadData = await uploaded.json();
+
+      assert.equal(uploaded.status, 201);
+      assert.equal(uploadData.file.originalName, supportedFile.name);
+      assert.equal(uploadData.file.mimeType, supportedFile.type);
+      assert.equal(
+        uploadData.file.filename.slice(uploadData.file.filename.lastIndexOf('.')),
+        supportedFile.name.slice(supportedFile.name.lastIndexOf('.'))
+      );
+      assert.equal(uploadData.file.url, `/uploads/${uploadData.file.filename}`);
+
+      try {
+        const downloaded = await fetch(`${baseUrl}${uploadData.file.url}`);
+        assert.equal(downloaded.status, 200);
+        assert.equal(await downloaded.text(), 'sample file');
+      } finally {
+        await unlink(join(UPLOAD_DIRECTORY, uploadData.file.filename));
+      }
+    }
+
+    const invalidFormData = new FormData();
+    invalidFormData.append(
+      'file',
+      new Blob(['not allowed'], { type: 'text/plain' }),
+      'notes.txt'
+    );
+    const rejected = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      body: invalidFormData,
+    });
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).message, /Only JPG, JPEG, PNG, and PDF/);
   });
 
   it('registers, authenticates, fetches /me, and updates profile in MongoDB', async () => {

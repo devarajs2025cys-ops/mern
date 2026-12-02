@@ -3,14 +3,17 @@ import cors from 'cors';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
 import corsConfig from './config/corsConfig.js';
+import { UPLOAD_DIRECTORY } from './config/uploadConfig.js';
 import authRoutes from './routes/authRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
 
 const app = express();
 
 app.use(helmet());
 app.use(cors(corsConfig));
 app.use(express.json({ limit: '1mb' }));
+app.use('/uploads', express.static(UPLOAD_DIRECTORY, { index: false }));
 
 app.get('/api/health', (_req, res) => {
   res.status(200).json({
@@ -23,6 +26,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 app.use((req, res, next) => {
   res.status(404);
@@ -32,10 +36,17 @@ app.use((req, res, next) => {
 // Express requires all 4 parameters to identify error-handling middleware
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
-  let statusCode = res.statusCode && res.statusCode !== 200 ? res.statusCode : 500;
+  let statusCode =
+    err.statusCode || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
   let message = err.message || 'Internal server error';
 
-  if (err.name === 'ValidationError') {
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    statusCode = 413;
+    message = 'File size must not exceed 10 MB.';
+  } else if (typeof err.code === 'string' && err.code.startsWith('LIMIT_')) {
+    statusCode = 400;
+    message = 'Only one file can be uploaded at a time.';
+  } else if (err.name === 'ValidationError') {
     statusCode = 400;
     message = Object.values(err.errors)
       .map((item) => item.message)
