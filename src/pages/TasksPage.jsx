@@ -1,10 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Eye, Pencil, Trash2 } from 'lucide-react';
+import { Navigate } from 'react-router-dom';
+import { CheckCircle2, Circle, Eye, Pencil, Trash2 } from 'lucide-react';
 import CreateTaskForm from '@/components/CreateTaskForm';
 import FileUpload from '@/components/FileUpload';
 import TaskDetailsModal from '@/components/TaskDetailsModal';
 import { Badge } from '@/components/ui/badge';
-import { deleteTask, extractApiError, fetchTasks, fetchUsers } from '@/lib/api';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  deleteTask,
+  extractApiError,
+  fetchEmployees,
+  fetchTasks,
+  fetchUsers,
+  toggleTaskStatus,
+} from '@/lib/api';
 import { EMPLOYEES } from '@/lib/taskSchema';
 
 const PRIORITY_VARIANTS = {
@@ -20,6 +29,7 @@ const STATUS_VARIANTS = {
 };
 
 export default function TasksPage() {
+  const { user, loading: authLoading, isAuthenticated } = useAuth();
   const [tasks, setTasks] = useState([]);
   const [employees, setEmployees] = useState(EMPLOYEES);
   const [loading, setLoading] = useState(true);
@@ -29,9 +39,23 @@ export default function TasksPage() {
   const [detailsTask, setDetailsTask] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
+  const role = user?.role || 'Employee';
+  const isAdmin = role === 'Admin';
+  const isManager = role === 'Manager';
+  const canCreateOrEdit = isAdmin || isManager;
+
   useEffect(() => {
+    if (authLoading || !isAuthenticated) return;
+
     let active = true;
-    Promise.all([fetchTasks(), fetchUsers()])
+    Promise.all([
+      fetchTasks(),
+      isAdmin
+        ? fetchUsers()
+        : isManager
+          ? fetchEmployees()
+          : Promise.resolve([]),
+    ])
       .then(([tasksData, usersData]) => {
         if (!active) return;
         setTasks(Array.isArray(tasksData) ? tasksData : []);
@@ -41,6 +65,7 @@ export default function TasksPage() {
           );
           setEmployees(names);
         }
+        setLoadError('');
       })
       .catch((err) => {
         if (!active) return;
@@ -52,7 +77,11 @@ export default function TasksPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authLoading, isAuthenticated, isAdmin, isManager]);
+
+  if (!authLoading && !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
 
   const handleTaskCreated = (savedTask) => {
     setTasks((prev) => [savedTask, ...prev]);
@@ -84,6 +113,20 @@ export default function TasksPage() {
     );
   };
 
+  const handleToggleStatus = async (task) => {
+    const taskId = task.id || task._id;
+    setBusyId(taskId);
+    setLoadError('');
+    try {
+      const updated = await toggleTaskStatus(taskId, !task.completed);
+      handleReportUpdated(updated);
+    } catch (err) {
+      setLoadError(extractApiError(err, 'Could not update task status.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleStartEdit = (task) => {
     setEditingTask(task);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -112,25 +155,38 @@ export default function TasksPage() {
     <main className="min-h-[calc(100svh-140px)] bg-zinc-50 px-4 py-10 sm:px-6">
       <div className="mx-auto max-w-xl space-y-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Tasks</h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Tasks</h1>
+            {user?.role && <Badge variant="neutral">{role}</Badge>}
+          </div>
           <p className="mt-1 text-sm text-zinc-600">
-            Create, edit, and manage tasks persisted in MongoDB.
+            {canCreateOrEdit
+              ? 'Create, edit, and manage tasks persisted in MongoDB.'
+              : 'View your assigned tasks, update status, and attach completion reports.'}
           </p>
         </div>
 
-        <CreateTaskForm
-          onTaskCreated={handleTaskCreated}
-          onTaskUpdated={handleTaskUpdated}
-          editingTask={editingTask}
-          onCancelEdit={() => setEditingTask(null)}
-          lastSubmitted={lastSubmitted}
-          employees={employees}
-        />
+        {canCreateOrEdit && (
+          <CreateTaskForm
+            onTaskCreated={handleTaskCreated}
+            onTaskUpdated={handleTaskUpdated}
+            editingTask={editingTask}
+            onCancelEdit={() => setEditingTask(null)}
+            lastSubmitted={lastSubmitted}
+            employees={employees}
+          />
+        )}
 
         {loadError && (
           <p role="alert" className="text-xs font-medium text-rose-600">
             {loadError}
           </p>
+        )}
+
+        {!loading && tasks.length === 0 && !loadError && (
+          <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-sm text-zinc-500 shadow-xs">
+            No tasks assigned to your account yet.
+          </div>
         )}
 
         {!loading && tasks.length > 0 && (
@@ -167,6 +223,27 @@ export default function TasksPage() {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
+                        disabled={busyId === taskId}
+                        onClick={() => handleToggleStatus(task)}
+                        aria-label={
+                          task.completed
+                            ? `Reopen ${task.title}`
+                            : `Mark ${task.title} completed`
+                        }
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
+                      >
+                        {task.completed ? (
+                          <CheckCircle2
+                            className="size-3.5 text-emerald-600"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Circle className="size-3.5 text-zinc-400" aria-hidden="true" />
+                        )}
+                        {task.completed ? 'Completed' : 'Complete'}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setDetailsTask(task)}
                         aria-label={`View details for ${task.title}`}
                         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
@@ -174,25 +251,29 @@ export default function TasksPage() {
                         <Eye className="size-3.5" aria-hidden="true" />
                         Details
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStartEdit(task)}
-                        aria-label={`Edit ${task.title}`}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                      >
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === taskId}
-                        onClick={() => handleDeleteTask(taskId)}
-                        aria-label={`Delete ${task.title}`}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                        Delete
-                      </button>
+                      {canCreateOrEdit && (
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(task)}
+                          aria-label={`Edit ${task.title}`}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                        >
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                          Edit
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={busyId === taskId}
+                          onClick={() => handleDeleteTask(taskId)}
+                          aria-label={`Delete ${task.title}`}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -207,7 +288,7 @@ export default function TasksPage() {
       <TaskDetailsModal
         task={detailsTask}
         onClose={() => setDetailsTask(null)}
-        onEdit={handleStartEdit}
+        onEdit={canCreateOrEdit ? handleStartEdit : undefined}
         onTaskUpdated={handleReportUpdated}
       />
     </main>

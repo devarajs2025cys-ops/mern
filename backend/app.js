@@ -1,4 +1,5 @@
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import corsConfig from './config/corsConfig.js';
@@ -9,12 +10,14 @@ import authRoutes from './routes/authRoutes.js';
 import taskRoutes from './routes/taskRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
+import aiRoutes from './routes/aiRoutes.js';
 
 const app = express();
 
 app.use(helmetConfig);
 app.use(cors(corsConfig));
 app.use(express.json({ limit: '1mb' }));
+app.use(cookieParser());
 app.use(sanitizeInput);
 app.use('/uploads', express.static(UPLOAD_DIRECTORY, { index: false }));
 app.use(
@@ -35,6 +38,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/uploads', uploadRoutes);
+app.use('/api/ai', aiRoutes);
 
 app.use((req, res, next) => {
   res.status(404);

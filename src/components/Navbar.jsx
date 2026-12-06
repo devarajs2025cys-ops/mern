@@ -17,9 +17,9 @@ export default function Navbar() {
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setMobileOpen(false);
-    logout();
+    await logout();
     navigate('/login');
   };
 
@@ -82,6 +82,11 @@ export default function Navbar() {
                   </span>
                 )}
                 <span className="max-w-36 truncate">{user.fullName}</span>
+                {user.role && (
+                  <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600">
+                    {user.role}
+                  </span>
+                )}
               </NavLink>
               <Button
                 type="button"

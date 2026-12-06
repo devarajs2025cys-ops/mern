@@ -1,5 +1,5 @@
 import express from 'express';
-import { upload } from '../config/uploadConfig.js';
+import { taskReportUpload } from '../config/uploadConfig.js';
 import {
   createTask,
   deleteTask,
@@ -9,16 +9,20 @@ import {
   updateTask,
   uploadTaskReport,
 } from '../controllers/taskController.js';
+import { protect } from '../middleware/authMiddleware.js';
+import { authorizeRoles } from '../middleware/roleMiddleware.js';
 
 const taskRouter = express.Router();
 
+taskRouter.use(protect);
+
 taskRouter.get('/', getTasks);
 taskRouter.get('/:id', getTaskById);
-taskRouter.post('/', createTask);
+taskRouter.post('/', authorizeRoles('Admin', 'Manager'), createTask);
 taskRouter.put('/:id', updateTask);
 taskRouter.patch('/:id', updateTask);
-taskRouter.post('/:id/report', upload.single('file'), uploadTaskReport);
+taskRouter.post('/:id/report', taskReportUpload.single('file'), uploadTaskReport);
 taskRouter.delete('/:id/report', deleteTaskReport);
-taskRouter.delete('/:id', deleteTask);
+taskRouter.delete('/:id', authorizeRoles('Admin'), deleteTask);
 
 export default taskRouter;

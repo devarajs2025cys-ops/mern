@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 const reportFileSchema = new mongoose.Schema(
   {
     originalName: { type: String, required: true },
-    filename: { type: String, required: true },
+    filename: { type: String },
+    publicId: { type: String },
+    resourceType: { type: String, enum: ['image', 'raw'] },
     mimeType: { type: String, required: true },
     size: { type: Number, required: true },
     url: { type: String, required: true },
@@ -59,6 +61,16 @@ const taskSchema = new mongoose.Schema(
       default: null,
     },
     createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    managerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    assignedTo: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null,

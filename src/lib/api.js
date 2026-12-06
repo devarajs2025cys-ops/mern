@@ -1,24 +1,12 @@
 import axios from 'axios';
 
-export const TOKEN_STORAGE_KEY = 'pulseworks_token';
-export const USER_STORAGE_KEY = 'pulseworks_user';
-
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 8000,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
-});
-
-apiClient.interceptors.request.use((config) => {
-  if (typeof window !== 'undefined') {
-    const token = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-  }
-  return config;
 });
 
 export function extractApiError(error, fallback = 'Request failed') {
@@ -28,6 +16,11 @@ export function extractApiError(error, fallback = 'Request failed') {
 export async function fetchHealth() {
   const response = await apiClient.get('/health');
   return response.data;
+}
+
+export async function summarizeTask(prompt) {
+  const response = await apiClient.post('/ai', { prompt });
+  return response.data.response;
 }
 
 export async function fetchTasks() {
@@ -90,6 +83,11 @@ export async function fetchUsers() {
   return response.data;
 }
 
+export async function fetchEmployees() {
+  const response = await apiClient.get('/users/employees');
+  return response.data;
+}
+
 export async function createUser(payload) {
   const response = await apiClient.post('/users', payload);
   return response.data;
@@ -112,6 +110,11 @@ export async function registerUser(payload) {
 
 export async function loginUser(payload) {
   const response = await apiClient.post('/auth/login', payload);
+  return response.data;
+}
+
+export async function logoutUser() {
+  const response = await apiClient.post('/auth/logout');
   return response.data;
 }
 

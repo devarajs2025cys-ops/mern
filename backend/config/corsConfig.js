@@ -11,7 +11,8 @@ const origins = configuredOrigins.length > 0 ? configuredOrigins : defaultOrigin
 
 const corsConfig = {
   origin: origins.length === 1 ? origins[0] : origins,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 };
 

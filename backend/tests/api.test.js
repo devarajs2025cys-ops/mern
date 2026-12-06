@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import app from '../app.js';
+import { AUTH_COOKIE_NAME } from '../config/cookieConfig.js';
 import { UPLOAD_DIRECTORY } from '../config/uploadConfig.js';
 import { seedDatabase } from '../data/seedData.js';
 
@@ -14,9 +15,23 @@ let server;
 let baseUrl;
 const destroyedPublicIds = [];
 
-async function request(path, { method = 'GET', body, token } = {}) {
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+function parseSetCookies(res) {
+  if (typeof res.headers.getSetCookie === 'function') {
+    return res.headers.getSetCookie();
+  }
+  const single = res.headers.get('set-cookie');
+  return single ? [single] : [];
+}
+
+function extractCookiePair(setCookies, name = AUTH_COOKIE_NAME) {
+  const match = setCookies.find((entry) => entry.startsWith(`${name}=`));
+  if (!match) return '';
+  return match.split(';')[0];
+}
+
+async function request(path, { method = 'GET', body, cookie, headers: extraHeaders } = {}) {
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
+  if (cookie) headers.Cookie = cookie;
 
   const res = await fetch(`${baseUrl}${path}`, {
     method,
@@ -24,10 +39,24 @@ async function request(path, { method = 'GET', body, token } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  return { status: res.status, data };
+  const setCookies = parseSetCookies(res);
+  return {
+    status: res.status,
+    data,
+    headers: res.headers,
+    setCookies,
+    cookiePair: extractCookiePair(setCookies),
+  };
 }
 
-describe('PulseWorks-AI MongoDB API', () => {
+async function loginAs(email, password = 'Password123!') {
+  return request('/api/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  });
+}
+
+describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
   before(async () => {
     mongod = await MongoMemoryServer.create();
     await mongoose.connect(mongod.getUri());
@@ -36,16 +65,20 @@ describe('PulseWorks-AI MongoDB API', () => {
     let uploadCounter = 0;
     app.locals.cloudinary = {
       uploader: {
-        upload_stream(_options, cb) {
+        upload_stream(options, cb) {
           const chunks = [];
           return {
             end(chunk) {
               if (chunk) chunks.push(chunk);
               uploadCounter += 1;
-              const publicId = `pulseworks-ai/avatars/test-avatar-${uploadCounter}`;
+              const resourceType = options.resource_type || 'image';
+              const publicId = options.public_id
+                ? `${options.folder}/${options.public_id}`
+                : `pulseworks-ai/avatars/test-avatar-${uploadCounter}`;
               cb(null, {
                 public_id: publicId,
-                secure_url: `https://res.cloudinary.com/demo/image/upload/${publicId}.png`,
+                resource_type: resourceType,
+                secure_url: `https://res.cloudinary.com/demo/${resourceType}/upload/${publicId}`,
               });
             },
           };
@@ -70,169 +103,557 @@ describe('PulseWorks-AI MongoDB API', () => {
     await mongod.stop();
   });
 
-  it('includes Helmet security headers and reports connected MongoDB health', async () => {
-    const res = await fetch(`${baseUrl}/api/health`);
+  it('includes Helmet security headers, credentialed CORS headers, and MongoDB health', async () => {
+    const res = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
     assert.equal(res.status, 200);
     assert.ok(res.headers.get('x-content-type-options'));
+    assert.equal(res.headers.get('access-control-allow-credentials'), 'true');
+    assert.equal(res.headers.get('access-control-allow-origin'), 'http://localhost:5173');
     const data = await res.json();
     assert.equal(data.database, 'connected');
   });
 
-  it('performs full sanitized Task CRUD (GET all, GET by id, POST, PUT, PATCH, DELETE) and blocks NoSQL operator injection', async () => {
-    const created = await request('/api/tasks', {
+  it('stores JWT securely in HttpOnly cookies, enforces valid/invalid/missing cookies, and clears on logout', async () => {
+    // Missing cookie -> 401 across protected endpoints
+    assert.equal((await request('/api/auth/me')).status, 401);
+    assert.equal((await request('/api/tasks')).status, 401);
+    assert.equal((await request('/api/users')).status, 401);
+
+    // Invalid credentials -> 401 and no cookie
+    const badLogin = await loginAs('priya@pulseworks.ai', 'WrongPassword!');
+    assert.equal(badLogin.status, 401);
+    assert.equal(badLogin.setCookies.length, 0);
+
+    // Invalid/tampered cookie -> 401
+    const invalidCookieMe = await request('/api/auth/me', {
+      cookie: `${AUTH_COOKIE_NAME}=not.a.valid.jwt`,
+    });
+    assert.equal(invalidCookieMe.status, 401);
+
+    // Register public user -> always assigned Employee role (ignores spoofed Admin role) and gets HttpOnly cookie
+    const reg = await request('/api/auth/register', {
       method: 'POST',
       body: {
-        title: 'Write Mongoose tests',
-        description: 'Verify CRUD persistence against MongoDB',
-        assignedEmployee: 'Alex Rivera',
-        priority: 'High',
+        fullName: 'Taylor Brooks',
+        email: 'taylor@pulseworks.ai',
+        password: 'Password123!',
+        role: 'Admin',
+      },
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.data.user.role, 'Employee');
+    assert.equal(reg.data.user.password, undefined);
+    assert.equal(reg.data.token, undefined);
+
+    const regSetCookie = reg.setCookies.find((c) => c.startsWith(`${AUTH_COOKIE_NAME}=`));
+    assert.ok(regSetCookie);
+    assert.match(regSetCookie, /HttpOnly/i);
+    assert.match(regSetCookie, /Path=\//i);
+    assert.match(regSetCookie, /SameSite=Lax/i);
+
+    // Simulate non-HttpOnly JS inspection: HttpOnly cookie cannot appear in client-exposed JSON or JS cookie string
+    assert.equal(Boolean(reg.data.token), false);
+
+    // Valid cookie works on /api/auth/me
+    const meAfterRegister = await request('/api/auth/me', { cookie: reg.cookiePair });
+    assert.equal(meAfterRegister.status, 200);
+    assert.equal(meAfterRegister.data.user.email, 'taylor@pulseworks.ai');
+
+    // Login sets fresh HttpOnly cookie
+    const login = await loginAs('taylor@pulseworks.ai', 'Password123!');
+    assert.equal(login.status, 200);
+    assert.equal(login.data.token, undefined);
+    const loginSetCookie = login.setCookies.find((c) => c.startsWith(`${AUTH_COOKIE_NAME}=`));
+    assert.ok(loginSetCookie);
+    assert.match(loginSetCookie, /HttpOnly/i);
+    assert.match(loginSetCookie, /Max-Age=604800/i);
+
+    // Logout clears cookie cleanly
+    const logoutRes = await request('/api/auth/logout', {
+      method: 'POST',
+      cookie: login.cookiePair,
+    });
+    assert.equal(logoutRes.status, 200);
+    const clearedSetCookie = logoutRes.setCookies.find((c) =>
+      c.startsWith(`${AUTH_COOKIE_NAME}=`)
+    );
+    assert.ok(clearedSetCookie);
+    assert.match(clearedSetCookie, /HttpOnly/i);
+    assert.match(clearedSetCookie, /Expires=Thu, 01 Jan 1970|Max-Age=0/i);
+
+    // Without cookie after logout -> 401
+    assert.equal((await request('/api/auth/me')).status, 401);
+  });
+
+  it('enforces RBAC across Admin, Manager, and Employee roles on /api/users and /api/tasks', async () => {
+    const adminAuth = await loginAs('priya@pulseworks.ai');
+    const managerAuth = await loginAs('alex@pulseworks.ai');
+    const mayaAuth = await loginAs('maya@pulseworks.ai');
+    const jordanAuth = await loginAs('jordan@pulseworks.ai');
+
+    assert.equal(adminAuth.status, 200);
+    assert.equal(adminAuth.data.user.role, 'Admin');
+    assert.equal(managerAuth.status, 200);
+    assert.equal(managerAuth.data.user.role, 'Manager');
+    assert.equal(mayaAuth.status, 200);
+    assert.equal(mayaAuth.data.user.role, 'Employee');
+
+    const adminCookie = adminAuth.cookiePair;
+    const managerCookie = managerAuth.cookiePair;
+    const mayaCookie = mayaAuth.cookiePair;
+    const jordanCookie = jordanAuth.cookiePair;
+
+    // GET /api/users -> Admin only (Manager and Employee receive 403 Forbidden)
+    const adminUsers = await request('/api/users', { cookie: adminCookie });
+    assert.equal(adminUsers.status, 200);
+    assert.ok(adminUsers.data.length >= 5);
+    assert.equal(adminUsers.data[0].password, undefined);
+
+    assert.equal((await request('/api/users', { cookie: managerCookie })).status, 403);
+    assert.equal((await request('/api/users', { cookie: mayaCookie })).status, 403);
+
+    // Manager can inspect Employee details via /api/users/employees & /api/users/:id, but not Admin user details
+    const mgrEmployees = await request('/api/users/employees', { cookie: managerCookie });
+    assert.equal(mgrEmployees.status, 200);
+    assert.ok(mgrEmployees.data.every((u) => u.role === 'Employee'));
+    assert.equal((await request('/api/users/employees', { cookie: mayaCookie })).status, 403);
+
+    const mayaUserByMgr = await request(`/api/users/${mayaAuth.data.user.id}`, {
+      cookie: managerCookie,
+    });
+    assert.equal(mayaUserByMgr.status, 200);
+    assert.equal(mayaUserByMgr.data.email, 'maya@pulseworks.ai');
+
+    const adminUserByMgr = await request(`/api/users/${adminAuth.data.user.id}`, {
+      cookie: managerCookie,
+    });
+    assert.equal(adminUserByMgr.status, 403);
+
+    // POST /api/tasks -> Admin & Manager allowed; Employee forbidden (403); NoSQL $where stripped
+    const empCreate = await request('/api/tasks', {
+      method: 'POST',
+      cookie: mayaCookie,
+      body: {
+        title: 'Unauthorized employee task',
+        description: 'Should be blocked by RBAC',
+        assignedEmployee: 'Maya Chen',
+        priority: 'Low',
         dueDate: '2026-12-20',
+      },
+    });
+    assert.equal(empCreate.status, 403);
+
+    const adminPrivateTask = await request('/api/tasks', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        title: 'Admin Governance Task',
+        description: 'Assigned specifically to Jordan Lee without managerId',
+        assignedEmployee: 'Jordan Lee',
+        priority: 'High',
+        dueDate: '2026-12-22',
         status: 'Pending',
         $where: 'malicious()',
       },
     });
-    assert.equal(created.status, 201);
-    assert.equal(created.data.completed, false);
+    assert.equal(adminPrivateTask.status, 201);
+    assert.equal(adminPrivateTask.data.completed, false);
 
-    const fetched = await request(`/api/tasks/${created.data.id}`);
-    assert.equal(fetched.status, 200);
-    assert.equal(fetched.data.title, 'Write Mongoose tests');
-
-    const invalidId = await request('/api/tasks/not-a-valid-object-id');
-    assert.equal(invalidId.status, 400);
-
-    const edited = await request(`/api/tasks/${created.data.id}`, {
-      method: 'PUT',
+    const mgrCreatedTask = await request('/api/tasks', {
+      method: 'POST',
+      cookie: managerCookie,
       body: {
-        title: 'Updated Mongoose Task',
-        description: 'Updated description via PUT',
+        title: 'Manager Assigned Task for Maya',
+        description: 'Prepare Q4 security report',
         assignedEmployee: 'Maya Chen',
         priority: 'Medium',
-        dueDate: '2026-12-25',
-        status: 'In Progress',
+        dueDate: '2026-12-24',
+        status: 'Pending',
       },
     });
-    assert.equal(edited.status, 200);
-    assert.equal(edited.data.title, 'Updated Mongoose Task');
-    assert.equal(edited.data.assignedEmployee, 'Maya Chen');
-    assert.equal(edited.data.status, 'In Progress');
+    assert.equal(mgrCreatedTask.status, 201);
+    assert.equal(String(mgrCreatedTask.data.managerId), String(managerAuth.data.user.id));
 
-    const toggled = await request(`/api/tasks/${created.data.id}`, {
-      method: 'PATCH',
-      body: { completed: true },
+    // Role-filtered GET /api/tasks
+    const adminTasks = await request('/api/tasks', { cookie: adminCookie });
+    assert.equal(adminTasks.status, 200);
+    assert.ok(adminTasks.data.some((t) => t.id === adminPrivateTask.data.id));
+    assert.ok(adminTasks.data.some((t) => t.id === mgrCreatedTask.data.id));
+
+    const managerTasks = await request('/api/tasks', { cookie: managerCookie });
+    assert.equal(managerTasks.status, 200);
+    assert.ok(managerTasks.data.some((t) => t.id === mgrCreatedTask.data.id));
+    assert.equal(
+      managerTasks.data.some((t) => t.id === adminPrivateTask.data.id),
+      false
+    );
+
+    const mayaTasks = await request('/api/tasks', { cookie: mayaCookie });
+    assert.equal(mayaTasks.status, 200);
+    assert.ok(mayaTasks.data.some((t) => t.id === mgrCreatedTask.data.id));
+    assert.equal(
+      mayaTasks.data.some((t) => t.id === adminPrivateTask.data.id),
+      false
+    );
+
+    // Direct access and updates: Manager cannot read/edit Admin-private task
+    assert.equal(
+      (await request(`/api/tasks/${adminPrivateTask.data.id}`, { cookie: managerCookie })).status,
+      403
+    );
+    assert.equal(
+      (
+        await request(`/api/tasks/${adminPrivateTask.data.id}`, {
+          method: 'PUT',
+          cookie: managerCookie,
+          body: { status: 'In Progress' },
+        })
+      ).status,
+      403
+    );
+
+    // Manager CAN update their own created task
+    const mgrUpdate = await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
+      method: 'PUT',
+      cookie: managerCookie,
+      body: { status: 'In Progress', priority: 'High' },
     });
-    assert.equal(toggled.status, 200);
-    assert.equal(toggled.data.status, 'Completed');
-    assert.equal(toggled.data.completed, true);
+    assert.equal(mgrUpdate.status, 200);
+    assert.equal(mgrUpdate.data.status, 'In Progress');
 
-    // Attach completion report (PDF) directly to the task
+    // Employee Maya cannot view/update Jordan's task, nor reassign her own task
+    assert.equal(
+      (await request(`/api/tasks/${adminPrivateTask.data.id}`, { cookie: mayaCookie })).status,
+      403
+    );
+    assert.equal(
+      (
+        await request(`/api/tasks/${adminPrivateTask.data.id}`, {
+          method: 'PUT',
+          cookie: mayaCookie,
+          body: { status: 'Completed' },
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
+          method: 'PUT',
+          cookie: mayaCookie,
+          body: { assignedEmployee: 'Jordan Lee' },
+        })
+      ).status,
+      403
+    );
+
+    // Employee Maya CAN complete her permitted task and attach/replace/delete her task report
+    const mayaComplete = await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
+      method: 'PUT',
+      cookie: mayaCookie,
+      body: { status: 'Completed' },
+    });
+    assert.equal(mayaComplete.status, 200);
+    assert.equal(mayaComplete.data.completed, true);
+
+    // Jordan cannot attach a report to Maya's task (403)
+    const unauthorizedReportForm = new FormData();
+    unauthorizedReportForm.append(
+      'file',
+      new Blob(['report'], { type: 'application/pdf' }),
+      'hack.pdf'
+    );
+    const jordanReportRes = await fetch(
+      `${baseUrl}/api/tasks/${mgrCreatedTask.data.id}/report`,
+      {
+        method: 'POST',
+        headers: { Cookie: jordanCookie },
+        body: unauthorizedReportForm,
+      }
+    );
+    assert.equal(jordanReportRes.status, 403);
+
+    // Maya uploads PDF report, replaces with JPG, then detaches report
     const reportForm = new FormData();
     reportForm.append(
       'file',
       new Blob(['report-pdf-content'], { type: 'application/pdf' }),
       'completion-report.pdf'
     );
-    const reportRes = await fetch(`${baseUrl}/api/tasks/${created.data.id}/report`, {
+    const reportRes = await fetch(`${baseUrl}/api/tasks/${mgrCreatedTask.data.id}/report`, {
       method: 'POST',
+      headers: { Cookie: mayaCookie },
       body: reportForm,
     });
     const reportJson = await reportRes.json();
     assert.equal(reportRes.status, 200);
     assert.equal(reportJson.task.reportFile.originalName, 'completion-report.pdf');
-    assert.equal(reportJson.task.reportFile.mimeType, 'application/pdf');
+    assert.equal(reportJson.task.reportFile.resourceType, 'raw');
+    const pdfPublicId = reportJson.task.reportFile.publicId;
 
-    const downloadedReport = await fetch(`${baseUrl}${reportJson.task.reportFile.url}`);
-    assert.equal(downloadedReport.status, 200);
-    assert.equal(await downloadedReport.text(), 'report-pdf-content');
-
-    // Replace report with a JPG image and verify previous file cleanup
     const jpgForm = new FormData();
     jpgForm.append(
       'file',
       new Blob(['fake-jpg-bytes'], { type: 'image/jpeg' }),
       'completion-proof.jpg'
     );
-    const replaceRes = await fetch(`${baseUrl}/api/tasks/${created.data.id}/report`, {
+    const replaceRes = await fetch(`${baseUrl}/api/tasks/${mgrCreatedTask.data.id}/report`, {
       method: 'POST',
+      headers: { Cookie: mayaCookie },
       body: jpgForm,
     });
     const replaceJson = await replaceRes.json();
     assert.equal(replaceRes.status, 200);
-    assert.equal(replaceJson.task.reportFile.originalName, 'completion-proof.jpg');
-    assert.equal(replaceJson.task.reportFile.mimeType, 'image/jpeg');
+    assert.ok(destroyedPublicIds.includes(pdfPublicId));
+    const jpgPublicId = replaceJson.task.reportFile.publicId;
 
-    const oldPdfAfterReplace = await fetch(`${baseUrl}${reportJson.task.reportFile.url}`);
-    assert.equal(oldPdfAfterReplace.status, 404);
-
-    // Explicitly detach report via DELETE /api/tasks/:id/report
-    const deletedReport = await request(`/api/tasks/${created.data.id}/report`, {
+    const deletedReport = await request(`/api/tasks/${mgrCreatedTask.data.id}/report`, {
       method: 'DELETE',
+      cookie: mayaCookie,
     });
     assert.equal(deletedReport.status, 200);
     assert.equal(deletedReport.data.task.reportFile, null);
+    assert.ok(destroyedPublicIds.includes(jpgPublicId));
 
-    const jpgAfterDelete = await fetch(`${baseUrl}${replaceJson.task.reportFile.url}`);
-    assert.equal(jpgAfterDelete.status, 404);
+    // DELETE /api/tasks/:id -> Admin only (Manager & Employee receive 403)
+    assert.equal(
+      (
+        await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
+          method: 'DELETE',
+          cookie: mayaCookie,
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
+          method: 'DELETE',
+          cookie: managerCookie,
+        })
+      ).status,
+      403
+    );
 
-    // Attach PNG report again, then verify deleting the task cleans up its file
+    // Attach PNG report cleanly, then delete via Admin and confirm cascade asset cleanup
     const pngForm = new FormData();
     pngForm.append(
       'file',
       new Blob(['fake-png-bytes'], { type: 'image/png' }),
       'final-proof.png'
     );
-    const pngRes = await fetch(`${baseUrl}/api/tasks/${created.data.id}/report`, {
+    const pngRes = await fetch(`${baseUrl}/api/tasks/${mgrCreatedTask.data.id}/report`, {
       method: 'POST',
+      headers: { Cookie: adminCookie },
       body: pngForm,
     });
     const pngJson = await pngRes.json();
     assert.equal(pngRes.status, 200);
 
-    // Removing the task also cleans up its attached report file
-    const removed = await request(`/api/tasks/${created.data.id}`, {
+    const adminDelete = await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
       method: 'DELETE',
+      cookie: adminCookie,
     });
-    assert.equal(removed.status, 200);
+    assert.equal(adminDelete.status, 200);
+    assert.ok(destroyedPublicIds.includes(pngJson.task.reportFile.publicId));
 
-    const removedFileRes = await fetch(`${baseUrl}${pngJson.task.reportFile.url}`);
-    assert.equal(removedFileRes.status, 404);
+    assert.equal(
+      (
+        await request(`/api/tasks/${adminPrivateTask.data.id}`, {
+          method: 'DELETE',
+          cookie: adminCookie,
+        })
+      ).status,
+      200
+    );
   });
 
-  it('performs sanitized User CRUD (/api/users) without exposing passwords', async () => {
-    const listRes = await request('/api/users');
-    assert.equal(listRes.status, 200);
-    assert.equal(listRes.data.length, 5);
-    assert.equal(listRes.data[0].password, undefined);
+  it('performs Admin-only User CRUD (/api/users) with Admin/Manager/Employee roles', async () => {
+    const adminCookie = (await loginAs('priya@pulseworks.ai')).cookiePair;
+    const managerCookie = (await loginAs('alex@pulseworks.ai')).cookiePair;
+
+    const badRole = await request('/api/users', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        fullName: 'Bad Role User',
+        email: 'badrole@pulseworks.ai',
+        password: 'Password123!',
+        role: 'Superuser',
+      },
+    });
+    assert.equal(badRole.status, 400);
 
     const created = await request('/api/users', {
       method: 'POST',
+      cookie: adminCookie,
       body: {
         fullName: 'Casey Morgan',
         email: 'casey@pulseworks.ai',
         password: 'Password123!',
+        role: 'Manager',
       },
     });
     assert.equal(created.status, 201);
+    assert.equal(created.data.role, 'Manager');
     assert.equal(created.data.password, undefined);
 
-    const byId = await request(`/api/users/${created.data.id}`);
-    assert.equal(byId.status, 200);
-    assert.equal(byId.data.email, 'casey@pulseworks.ai');
+    assert.equal(
+      (
+        await request(`/api/users/${created.data.id}`, {
+          method: 'DELETE',
+          cookie: managerCookie,
+        })
+      ).status,
+      403
+    );
 
     const updated = await request(`/api/users/${created.data.id}`, {
       method: 'PUT',
-      body: { fullName: 'Casey R. Morgan' },
+      cookie: adminCookie,
+      body: { fullName: 'Casey R. Morgan', role: 'Employee' },
     });
     assert.equal(updated.status, 200);
     assert.equal(updated.data.fullName, 'Casey R. Morgan');
+    assert.equal(updated.data.role, 'Employee');
 
     const removed = await request(`/api/users/${created.data.id}`, {
       method: 'DELETE',
+      cookie: adminCookie,
     });
     assert.equal(removed.status, 200);
   });
 
-  it('uploads supported files on /api/uploads and rejects unsupported file types', async () => {
+  it('returns an actionable error when Cloudinary rejects a task report upload signature', async () => {
+    const adminCookie = (await loginAs('priya@pulseworks.ai')).cookiePair;
+    const created = await request('/api/tasks', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        title: 'Signature error test',
+        description: 'Exercise Cloudinary signature error handling',
+        assignedEmployee: 'Alex Rivera',
+        priority: 'Low',
+        dueDate: '2026-12-20',
+      },
+    });
+
+    const originalUploadStream = app.locals.cloudinary.uploader.upload_stream;
+    app.locals.cloudinary.uploader.upload_stream = (_options, callback) => ({
+      end() {
+        callback(new Error('Invalid Signature'));
+      },
+    });
+
+    try {
+      const formData = new FormData();
+      formData.append(
+        'file',
+        new Blob(['report-pdf-content'], { type: 'application/pdf' }),
+        'completion-report.pdf'
+      );
+      const response = await fetch(`${baseUrl}/api/tasks/${created.data.id}/report`, {
+        method: 'POST',
+        headers: { Cookie: adminCookie },
+        body: formData,
+      });
+
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).message, /same Cloudinary account/);
+    } finally {
+      app.locals.cloudinary.uploader.upload_stream = originalUploadStream;
+      await request(`/api/tasks/${created.data.id}`, {
+        method: 'DELETE',
+        cookie: adminCookie,
+      });
+    }
+  });
+
+  it('sanitizes and rate limits Gemini task summaries', async () => {
+    const originalGeminiClient = app.locals.geminiClient;
+    const originalApiKey = process.env.GEMINI_API_KEY;
+    const originalModel = process.env.GEMINI_MODEL;
+    const receivedRequests = [];
+
+    app.locals.geminiClient = {
+      models: {
+        async generateContent(requestOptions) {
+          receivedRequests.push(requestOptions);
+          return { text: 'A concise task summary.' };
+        },
+      },
+    };
+    process.env.GEMINI_API_KEY = 'test-key';
+    process.env.GEMINI_MODEL = 'gemini-2.5-flash';
+
+    try {
+      const empty = await request('/api/ai', {
+        method: 'POST',
+        body: { prompt: '   ' },
+      });
+      assert.equal(empty.status, 400);
+
+      const summarized = await request('/api/ai', {
+        method: 'POST',
+        body: { prompt: '  Plan\u0000 deploy\r\n  release.  ' },
+      });
+      assert.equal(summarized.status, 200);
+      assert.deepEqual(summarized.data, {
+        success: true,
+        response: 'A concise task summary.',
+      });
+      assert.equal(receivedRequests[0].model, 'gemini-2.5-flash');
+      assert.ok(receivedRequests[0].contents.includes('Plan deploy\r\n  release.'));
+      assert.equal(receivedRequests[0].contents.includes('\u0000'), false);
+
+      const tooLong = await request('/api/ai', {
+        method: 'POST',
+        body: { prompt: 'x'.repeat(5001) },
+      });
+      assert.equal(tooLong.status, 413);
+
+      for (let count = 0; count < 2; count += 1) {
+        const withinLimit = await request('/api/ai', {
+          method: 'POST',
+          body: { prompt: 'Summarize this task.' },
+        });
+        assert.equal(withinLimit.status, 200);
+      }
+
+      const rateLimited = await request('/api/ai', {
+        method: 'POST',
+        body: { prompt: 'One request too many.' },
+      });
+      assert.equal(rateLimited.status, 429);
+      assert.match(rateLimited.data.message, /Too many AI requests/);
+      assert.equal(receivedRequests.length, 3);
+    } finally {
+      if (originalGeminiClient === undefined) {
+        delete app.locals.geminiClient;
+      } else {
+        app.locals.geminiClient = originalGeminiClient;
+      }
+      if (originalApiKey === undefined) {
+        delete process.env.GEMINI_API_KEY;
+      } else {
+        process.env.GEMINI_API_KEY = originalApiKey;
+      }
+      if (originalModel === undefined) {
+        delete process.env.GEMINI_MODEL;
+      } else {
+        process.env.GEMINI_MODEL = originalModel;
+      }
+    }
+  });
+
+  it('uploads supported files on authenticated /api/uploads and enforces Cloudinary profile avatar rules via cookies', async () => {
+    const mayaCookie = (await loginAs('maya@pulseworks.ai')).cookiePair;
+
+    const unauthUpload = await fetch(`${baseUrl}/api/uploads`, { method: 'POST' });
+    assert.equal(unauthUpload.status, 401);
+
     const supportedFiles = [
       { name: 'sample.jpg', type: 'image/jpeg' },
       { name: 'sample.jpeg', type: 'image/jpeg' },
@@ -250,6 +671,7 @@ describe('PulseWorks-AI MongoDB API', () => {
 
       const uploaded = await fetch(`${baseUrl}/api/uploads`, {
         method: 'POST',
+        headers: { Cookie: mayaCookie },
         body: formData,
       });
       const uploadData = await uploaded.json();
@@ -271,44 +693,14 @@ describe('PulseWorks-AI MongoDB API', () => {
       new Blob(['not allowed'], { type: 'text/plain' }),
       'notes.txt'
     );
-    const rejected = await fetch(`${baseUrl}/api/uploads`, {
+    const rejectedUpload = await fetch(`${baseUrl}/api/uploads`, {
       method: 'POST',
+      headers: { Cookie: mayaCookie },
       body: invalidFormData,
     });
-    assert.equal(rejected.status, 400);
-  });
+    assert.equal(rejectedUpload.status, 400);
 
-  it('registers, authenticates with JWT, and enforces Multer + Cloudinary profile image upload/replace/delete', async () => {
-    const reg = await request('/api/auth/register', {
-      method: 'POST',
-      body: {
-        fullName: 'Taylor Brooks',
-        email: 'taylor@pulseworks.ai',
-        password: 'Password123!',
-      },
-    });
-    assert.equal(reg.status, 201);
-    assert.equal(reg.data.user.password, undefined);
-    assert.ok(reg.data.token);
-
-    const login = await request('/api/auth/login', {
-      method: 'POST',
-      body: {
-        email: 'taylor@pulseworks.ai',
-        password: 'Password123!',
-      },
-    });
-    assert.equal(login.status, 200);
-    const token = login.data.token;
-
-    const unauthMe = await request('/api/auth/me');
-    assert.equal(unauthMe.status, 401);
-
-    const me = await request('/api/auth/me', { token });
-    assert.equal(me.status, 200);
-    assert.equal(me.data.user.email, 'taylor@pulseworks.ai');
-
-    // Reject oversized (> 2 MB) profile image
+    // Profile image validation + upload/replace/delete authenticated by HttpOnly cookie
     const tooLargeData = new FormData();
     tooLargeData.append(
       'image',
@@ -317,12 +709,11 @@ describe('PulseWorks-AI MongoDB API', () => {
     );
     const tooLargeRes = await fetch(`${baseUrl}/api/auth/profile/image`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Cookie: mayaCookie },
       body: tooLargeData,
     });
     assert.equal(tooLargeRes.status, 413);
 
-    // Reject invalid format (PDF not allowed for profile avatar)
     const invalidAvatar = new FormData();
     invalidAvatar.append(
       'image',
@@ -331,12 +722,11 @@ describe('PulseWorks-AI MongoDB API', () => {
     );
     const invalidRes = await fetch(`${baseUrl}/api/auth/profile/image`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Cookie: mayaCookie },
       body: invalidAvatar,
     });
     assert.equal(invalidRes.status, 400);
 
-    // Valid WEBP upload
     const firstAvatar = new FormData();
     firstAvatar.append(
       'image',
@@ -345,7 +735,7 @@ describe('PulseWorks-AI MongoDB API', () => {
     );
     const firstUpload = await fetch(`${baseUrl}/api/auth/profile/image`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Cookie: mayaCookie },
       body: firstAvatar,
     });
     const firstJson = await firstUpload.json();
@@ -353,7 +743,6 @@ describe('PulseWorks-AI MongoDB API', () => {
     assert.ok(firstJson.profileImage.secure_url.includes('cloudinary.com'));
     const firstPublicId = firstJson.profileImage.public_id;
 
-    // Replace with PNG -> deletes previous Cloudinary image
     const secondAvatar = new FormData();
     secondAvatar.append(
       'image',
@@ -362,17 +751,16 @@ describe('PulseWorks-AI MongoDB API', () => {
     );
     const secondUpload = await fetch(`${baseUrl}/api/auth/profile/image`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Cookie: mayaCookie },
       body: secondAvatar,
     });
     const secondJson = await secondUpload.json();
     assert.equal(secondUpload.status, 200);
     assert.ok(destroyedPublicIds.includes(firstPublicId));
 
-    // Delete profile image
     const deletedAvatar = await request('/api/auth/profile/image', {
       method: 'DELETE',
-      token,
+      cookie: mayaCookie,
     });
     assert.equal(deletedAvatar.status, 200);
     assert.equal(deletedAvatar.data.user.profileImage.secure_url, '');

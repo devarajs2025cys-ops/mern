@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertCircle,
   CheckCircle2,
   FileText,
   FileUp,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   createTask,
   extractApiError,
+  summarizeTask,
   updateTask,
   uploadTaskReport,
 } from '@/lib/api';
@@ -66,6 +68,8 @@ export default function CreateTaskForm({
   employees = EMPLOYEES,
 }) {
   const [submitError, setSubmitError] = useState('');
+  const [summaryError, setSummaryError] = useState('');
+  const [isSummarizing, setIsSummarizing] = useState(false);
   const [reportDraft, setReportDraft] = useState({
     key: 'new',
     file: null,
@@ -79,9 +83,12 @@ export default function CreateTaskForm({
   const reportInputVersion = reportDraft.key === formKey ? reportDraft.version : 0;
 
   const {
+    control,
     register,
     handleSubmit,
+    getValues,
     reset,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(taskSchema),
@@ -107,6 +114,32 @@ export default function CreateTaskForm({
     !employees.includes(editingTask.assignedEmployee)
     ? [editingTask.assignedEmployee, ...employees]
     : employees;
+  const description = useWatch({
+    control,
+    name: 'description',
+    defaultValue: '',
+  });
+
+  const handleSummarize = async () => {
+    const taskDescription = getValues('description');
+    if (!taskDescription.trim()) return;
+
+    setSummaryError('');
+    setIsSummarizing(true);
+    try {
+      const summary = await summarizeTask(taskDescription);
+      setValue('description', summary, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    } catch (err) {
+      setSummaryError(
+        extractApiError(err, 'Could not summarize this task with Gemini.')
+      );
+    } finally {
+      setIsSummarizing(false);
+    }
+  };
 
   const handleReportSelection = (event) => {
     const file = event.target.files?.[0] || null;
@@ -248,6 +281,30 @@ export default function CreateTaskForm({
               {...register('description')}
             />
             <FieldError message={errors.description?.message} />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-zinc-500">
+                Gemini can condense this into a clear 2–3 sentence summary.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSummarize}
+                disabled={!description.trim() || isSummarizing || isSubmitting}
+                className="h-8 gap-1.5 border-zinc-300 text-xs text-zinc-700"
+              >
+                <Sparkles
+                  className={cn('size-3.5', isSummarizing && 'animate-pulse')}
+                  aria-hidden="true"
+                />
+                {isSummarizing ? 'Summarizing...' : 'Summarize with Gemini'}
+              </Button>
+            </div>
+            {summaryError && (
+              <p role="alert" className="mt-2 text-xs font-medium text-rose-600">
+                {summaryError}
+              </p>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -388,7 +445,7 @@ export default function CreateTaskForm({
           <div className="flex gap-2">
             <Button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isSummarizing}
               className="h-10 flex-1 bg-zinc-900 text-sm font-semibold text-white hover:bg-zinc-800"
             >
               {isSubmitting

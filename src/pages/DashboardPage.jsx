@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -23,9 +24,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { useAuth } from '@/hooks/useAuth';
 import {
   deleteTask,
   extractApiError,
+  fetchEmployees,
   fetchTasks,
   fetchUsers,
   toggleTaskStatus,
@@ -33,18 +36,23 @@ import {
 import { EMPLOYEES } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
-async function fetchDashboardPayload() {
-  const [tasksData, usersData] = await Promise.all([
+async function fetchDashboardPayload(role) {
+  const [tasksData, directoryData] = await Promise.all([
     fetchTasks(),
-    fetchUsers(),
+    role === 'Admin'
+      ? fetchUsers()
+      : role === 'Manager'
+        ? fetchEmployees()
+        : Promise.resolve([]),
   ]);
   return {
     tasks: Array.isArray(tasksData) ? tasksData : [],
-    users: Array.isArray(usersData) ? usersData : [],
+    users: Array.isArray(directoryData) ? directoryData : [],
   };
 }
 
 export default function DashboardPage() {
+  const { user, loading: authLoading, isAuthenticated } = useAuth();
   const [tasks, setTasks] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -53,11 +61,17 @@ export default function DashboardPage() {
   const [editingTask, setEditingTask] = useState(null);
   const [detailsTask, setDetailsTask] = useState(null);
 
+  const role = user?.role || 'Employee';
+  const isAdmin = role === 'Admin';
+  const isManager = role === 'Manager';
+  const canCreateOrEdit = isAdmin || isManager;
+
   const loadDashboardData = useCallback(async () => {
+    if (!isAuthenticated) return;
     setLoading(true);
     setError('');
     try {
-      const data = await fetchDashboardPayload();
+      const data = await fetchDashboardPayload(role);
       setTasks(data.tasks);
       setUsers(data.users);
     } catch (err) {
@@ -67,15 +81,18 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthenticated, role]);
 
   useEffect(() => {
+    if (authLoading || !isAuthenticated) return;
+
     let active = true;
-    fetchDashboardPayload()
+    fetchDashboardPayload(role)
       .then((data) => {
         if (!active) return;
         setTasks(data.tasks);
         setUsers(data.users);
+        setError('');
       })
       .catch((err) => {
         if (!active) return;
@@ -89,7 +106,11 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authLoading, isAuthenticated, role]);
+
+  if (!authLoading && !isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
 
   const handleToggleTask = async (task) => {
     const taskId = task.id || task._id;
@@ -164,11 +185,18 @@ export default function DashboardPage() {
       <div className="mx-auto max-w-5xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-              Dashboard
-            </h1>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+                Dashboard
+              </h1>
+              {user?.role && <Badge variant="neutral">{role}</Badge>}
+            </div>
             <p className="mt-1 text-sm text-zinc-600">
-              Live tasks and team directory persisted in MongoDB.
+              {isAdmin
+                ? 'Full Admin access to all tasks and team accounts.'
+                : isManager
+                  ? 'Manager view for assigned team tasks and employee directory.'
+                  : 'Employee view showing your permitted tasks.'}
             </p>
           </div>
 
@@ -177,7 +205,7 @@ export default function DashboardPage() {
               type="button"
               variant="outline"
               onClick={loadDashboardData}
-              disabled={loading}
+              disabled={loading || authLoading}
               className="h-9 gap-1.5 border-zinc-300 text-zinc-800"
             >
               <RefreshCw
@@ -186,16 +214,18 @@ export default function DashboardPage() {
               />
               Refresh
             </Button>
-            <Link
-              to="/tasks"
-              className={cn(
-                buttonVariants({ size: 'default' }),
-                'h-9 gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800'
-              )}
-            >
-              <Plus className="size-3.5" aria-hidden="true" />
-              New Task
-            </Link>
+            {canCreateOrEdit && (
+              <Link
+                to="/tasks"
+                className={cn(
+                  buttonVariants({ size: 'default' }),
+                  'h-9 gap-1.5 bg-zinc-900 text-white hover:bg-zinc-800'
+                )}
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                New Task
+              </Link>
+            )}
           </div>
         </div>
 
@@ -224,7 +254,7 @@ export default function DashboardPage() {
           <Card className="border-zinc-200 bg-white py-4 shadow-xs">
             <CardHeader className="pb-1">
               <CardDescription className="text-xs font-medium text-zinc-500">
-                Total Tasks
+                Visible Tasks
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-zinc-900">
                 {loading ? '—' : tasks.length}
@@ -246,10 +276,10 @@ export default function DashboardPage() {
           <Card className="border-zinc-200 bg-white py-4 shadow-xs">
             <CardHeader className="pb-1">
               <CardDescription className="text-xs font-medium text-zinc-500">
-                Team Members
+                {canCreateOrEdit ? (isAdmin ? 'All Users' : 'Employees') : 'Access Role'}
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-zinc-900">
-                {loading ? '—' : users.length}
+                {loading ? '—' : canCreateOrEdit ? users.length : role}
               </CardTitle>
             </CardHeader>
           </Card>
@@ -262,7 +292,7 @@ export default function DashboardPage() {
                 MongoDB Tasks
               </CardTitle>
               <CardDescription className="text-xs text-zinc-500">
-                Toggle completion or edit/inspect any task
+                Toggle completion or inspect any permitted task
               </CardDescription>
             </CardHeader>
 
@@ -278,7 +308,7 @@ export default function DashboardPage() {
                 </div>
               ) : tasks.length === 0 ? (
                 <p className="py-6 text-center text-sm text-zinc-500">
-                  No tasks in MongoDB yet.
+                  No tasks assigned to your view yet.
                 </p>
               ) : (
                 <ul className="divide-y divide-zinc-100">
@@ -351,23 +381,27 @@ export default function DashboardPage() {
                           >
                             <Eye className="size-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingTask(task)}
-                            aria-label={`Edit ${task.title}`}
-                            className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
-                          >
-                            <Pencil className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === taskId}
-                            onClick={() => handleDeleteTask(taskId)}
-                            aria-label={`Delete ${task.title}`}
-                            className="rounded-md p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
+                          {canCreateOrEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingTask(task)}
+                              aria-label={`Edit ${task.title}`}
+                              className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                          )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              disabled={busyId === taskId}
+                              onClick={() => handleDeleteTask(taskId)}
+                              aria-label={`Delete ${task.title}`}
+                              className="rounded-md p-1 text-zinc-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
                         </div>
                       </li>
                     );
@@ -380,16 +414,40 @@ export default function DashboardPage() {
           <Card className="border-zinc-200 bg-white shadow-xs lg:col-span-5">
             <CardHeader className="border-b border-zinc-100 pb-4">
               <CardTitle className="flex items-center gap-2 text-base font-semibold text-zinc-900">
-                <Users className="size-4 text-zinc-700" aria-hidden="true" />
-                Team Members
+                {canCreateOrEdit ? (
+                  <Users className="size-4 text-zinc-700" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="size-4 text-zinc-700" aria-hidden="true" />
+                )}
+                {isAdmin
+                  ? 'All Users'
+                  : isManager
+                    ? 'Employees'
+                    : 'Your Permissions'}
               </CardTitle>
               <CardDescription className="text-xs text-zinc-500">
-                Registered users in MongoDB
+                {isAdmin
+                  ? 'Registered users and roles in MongoDB'
+                  : isManager
+                    ? 'Employee accounts available for task assignment'
+                    : 'Authenticated via HttpOnly JWT cookie'}
               </CardDescription>
             </CardHeader>
 
             <CardContent>
-              {loading ? (
+              {!canCreateOrEdit ? (
+                <ul className="space-y-2.5 text-xs text-zinc-600">
+                  <li className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
+                    View and filter tasks assigned to your account.
+                  </li>
+                  <li className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
+                    Update completion status on your permitted tasks.
+                  </li>
+                  <li className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
+                    Upload PDF, JPG, or PNG completion reports.
+                  </li>
+                </ul>
+              ) : loading ? (
                 <div className="space-y-3" aria-label="Loading team members">
                   {[1, 2, 3].map((item) => (
                     <div
@@ -404,25 +462,35 @@ export default function DashboardPage() {
                 </p>
               ) : (
                 <ul className="divide-y divide-zinc-100">
-                  {users.map((user) => (
-                    <li key={user.id} className="flex items-center gap-3 py-3">
-                      {user.profileImage?.secure_url ? (
-                        <img
-                          src={user.profileImage.secure_url}
-                          alt={user.fullName}
-                          className="size-8 rounded-full border border-zinc-200 object-cover"
-                        />
-                      ) : (
-                        <span className="flex size-8 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
-                          {user.fullName?.[0]?.toUpperCase() || 'U'}
-                        </span>
-                      )}
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-zinc-900">
-                          {user.fullName}
-                        </p>
-                        <p className="truncate text-xs text-zinc-500">{user.email}</p>
+                  {users.map((member) => (
+                    <li
+                      key={member.id}
+                      className="flex items-center justify-between gap-3 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {member.profileImage?.secure_url ? (
+                          <img
+                            src={member.profileImage.secure_url}
+                            alt={member.fullName}
+                            className="size-8 rounded-full border border-zinc-200 object-cover"
+                          />
+                        ) : (
+                          <span className="flex size-8 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
+                            {member.fullName?.[0]?.toUpperCase() || 'U'}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-zinc-900">
+                            {member.fullName}
+                          </p>
+                          <p className="truncate text-xs text-zinc-500">
+                            {member.email}
+                          </p>
+                        </div>
                       </div>
+                      <Badge variant="outline" className="shrink-0 text-[11px]">
+                        {member.role}
+                      </Badge>
                     </li>
                   ))}
                 </ul>
@@ -435,11 +503,11 @@ export default function DashboardPage() {
       <TaskDetailsModal
         task={detailsTask}
         onClose={() => setDetailsTask(null)}
-        onEdit={(task) => setEditingTask(task)}
+        onEdit={canCreateOrEdit ? (task) => setEditingTask(task) : undefined}
         onTaskUpdated={handleReportUpdated}
       />
 
-      {editingTask && (
+      {editingTask && canCreateOrEdit && (
         <div
           role="dialog"
           aria-modal="true"

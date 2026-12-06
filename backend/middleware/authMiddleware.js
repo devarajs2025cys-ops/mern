@@ -1,29 +1,39 @@
 import jwt from 'jsonwebtoken';
-import { env } from 'node:process';
-import User from '../models/User.js';
+import { AUTH_COOKIE_NAME, getJwtSecret } from '../config/cookieConfig.js';
+import User, { normalizeUserRole } from '../models/User.js';
 
-export async function protect(req, res, next) {
-  const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    res.status(401);
-    return next(new Error('Not authorized: missing token.'));
+function extractTokenFromRequest(req) {
+  const cookieToken = req.cookies?.[AUTH_COOKIE_NAME];
+  if (typeof cookieToken === 'string' && cookieToken.trim()) {
+    return cookieToken.trim();
   }
 
-  const token = authHeader.slice(7).trim();
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const bearerToken = authHeader.slice(7).trim();
+    if (bearerToken) return bearerToken;
+  }
+
+  return '';
+}
+
+export async function protect(req, res, next) {
+  const token = extractTokenFromRequest(req);
   if (!token) {
     res.status(401);
-    return next(new Error('Not authorized: empty token.'));
+    return next(new Error('Not authorized: missing authentication token.'));
   }
 
   try {
-    const secret = env.JWT_SECRET || 'pulseworks-dev-secret-change-in-production';
-    const decoded = jwt.verify(token, secret);
+    const decoded = jwt.verify(token, getJwtSecret());
     const user = await User.findById(decoded.id);
     if (!user) {
       res.status(401);
       return next(new Error('Not authorized: account not found.'));
     }
+    user.role = normalizeUserRole(user.role);
     req.user = user;
+    req.auth = decoded;
     return next();
   } catch {
     res.status(401);

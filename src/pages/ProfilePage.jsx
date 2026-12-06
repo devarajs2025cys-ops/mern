@@ -104,8 +104,8 @@ export default function ProfilePage() {
     }
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login', { replace: true });
   };
 
@@ -139,8 +139,8 @@ export default function ProfilePage() {
                   </CardDescription>
                 </div>
               </div>
-              <Badge variant="neutral" className="capitalize">
-                {user.role || 'member'}
+              <Badge variant="neutral">
+                {user.role || 'Employee'}
               </Badge>
             </div>
           </CardHeader>

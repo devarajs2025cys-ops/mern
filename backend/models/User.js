@@ -1,6 +1,21 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
+export const USER_ROLES = ['Admin', 'Manager', 'Employee'];
+
+const ROLE_ALIASES = new Map([
+  ['admin', 'Admin'],
+  ['manager', 'Manager'],
+  ['employee', 'Employee'],
+  ['member', 'Employee'],
+]);
+
+export function normalizeUserRole(role) {
+  if (typeof role !== 'string') return role;
+  const trimmed = role.trim();
+  return ROLE_ALIASES.get(trimmed.toLowerCase()) || trimmed;
+}
+
 const userSchema = new mongoose.Schema(
   {
     fullName: {
@@ -26,8 +41,12 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['member', 'admin'],
-      default: 'member',
+      enum: {
+        values: USER_ROLES,
+        message: 'Role must be Admin, Manager, or Employee',
+      },
+      default: 'Employee',
+      set: normalizeUserRole,
     },
     profileImage: {
       secure_url: { type: String, default: '' },

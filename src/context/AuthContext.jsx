@@ -1,73 +1,38 @@
 import { useEffect, useState } from 'react';
 import { AuthContext } from '@/context/AuthContextValue';
 import {
-  TOKEN_STORAGE_KEY,
-  USER_STORAGE_KEY,
   deleteProfileImage,
   fetchMe,
   loginUser,
+  logoutUser,
   registerUser,
   updateUserProfile,
   uploadProfileImage,
 } from '@/lib/api';
 
-function readStoredUser() {
-  if (typeof window === 'undefined') return null;
-  try {
-    const token = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-    const rawUser = window.localStorage.getItem(USER_STORAGE_KEY);
-    if (!token || !rawUser) return null;
-    return JSON.parse(rawUser);
-  } catch {
-    return null;
-  }
-}
-
-function persistAuth(user, token) {
+function clearLegacyTokenStorage() {
   if (typeof window === 'undefined') return;
-  if (token) {
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  }
-  if (user) {
-    window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-  }
-}
-
-function clearAuthStorage() {
-  if (typeof window === 'undefined') return;
-  window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-  window.localStorage.removeItem(USER_STORAGE_KEY);
+  window.localStorage.removeItem('pulseworks_token');
+  window.localStorage.removeItem('pulseworks_user');
 }
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(readStoredUser);
-  const [loading, setLoading] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return Boolean(window.localStorage.getItem(TOKEN_STORAGE_KEY));
-  });
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(() => typeof window !== 'undefined');
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const token = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (!token) {
-      return;
-    }
+    clearLegacyTokenStorage();
 
     let active = true;
     fetchMe()
       .then((res) => {
         if (!active) return;
-        if (res?.user) {
-          setUser(res.user);
-          persistAuth(res.user);
-        }
+        setUser(res?.user || null);
       })
-      .catch((err) => {
+      .catch(() => {
         if (!active) return;
-        if (err?.response?.status === 401) {
-          clearAuthStorage();
-          setUser(null);
-        }
+        setUser(null);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -79,43 +44,44 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = async (credentials) => {
+    clearLegacyTokenStorage();
     const data = await loginUser(credentials);
-    persistAuth(data.user, data.token);
     setUser(data.user);
     return data.user;
   };
 
   const register = async (payload) => {
+    clearLegacyTokenStorage();
     const data = await registerUser(payload);
-    persistAuth(data.user, data.token);
     setUser(data.user);
     return data.user;
   };
 
   const updateProfile = async (payload) => {
     const data = await updateUserProfile(payload);
-    persistAuth(data.user);
     setUser(data.user);
     return data.user;
   };
 
   const uploadAvatar = async (file) => {
     const data = await uploadProfileImage(file);
-    persistAuth(data.user);
     setUser(data.user);
     return data.user;
   };
 
   const removeAvatar = async () => {
     const data = await deleteProfileImage();
-    persistAuth(data.user);
     setUser(data.user);
     return data.user;
   };
 
-  const logout = () => {
-    clearAuthStorage();
-    setUser(null);
+  const logout = async () => {
+    try {
+      await logoutUser();
+    } finally {
+      clearLegacyTokenStorage();
+      setUser(null);
+    }
   };
 
   return (

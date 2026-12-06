@@ -22,8 +22,7 @@ const storage = multer.diskStorage({
   },
 });
 
-export const upload = multer({
-  storage,
+const uploadOptions = {
   limits: {
     fileSize: 10 * 1024 * 1024,
     files: 1,
@@ -40,4 +39,10 @@ export const upload = multer({
 
     return callback(null, true);
   },
+};
+
+export const upload = multer({ ...uploadOptions, storage });
+export const taskReportUpload = multer({
+  ...uploadOptions,
+  storage: multer.memoryStorage(),
 });

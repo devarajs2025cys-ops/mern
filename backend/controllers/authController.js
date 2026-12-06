@@ -1,19 +1,17 @@
-import jwt from 'jsonwebtoken';
-import { env } from 'node:process';
+import {
+  AUTH_COOKIE_NAME,
+  getAuthCookieOptions,
+  signAuthToken,
+} from '../config/cookieConfig.js';
 import cloudinaryDefault from '../config/cloudinaryConfig.js';
-import User from '../models/User.js';
-
-function signToken(userId) {
-  const secret = env.JWT_SECRET || 'pulseworks-dev-secret-change-in-production';
-  return jwt.sign({ id: userId }, secret, { expiresIn: '7d' });
-}
+import User, { normalizeUserRole } from '../models/User.js';
 
 function sanitizeUser(user) {
   return {
     id: user._id,
     fullName: user.fullName,
     email: user.email,
-    role: user.role,
+    role: normalizeUserRole(user.role),
     profileImage: user.profileImage || { secure_url: '', public_id: '' },
     createdAt: user.createdAt,
   };
@@ -54,12 +52,14 @@ export async function register(req, res, next) {
       fullName: String(fullName).trim(),
       email: normalizedEmail,
       password,
-      role: 'member',
+      role: 'Employee',
     });
 
+    res.cookie(AUTH_COOKIE_NAME, signAuthToken(user), getAuthCookieOptions());
+
     return res.status(201).json({
+      message: 'Registration successful.',
       user: sanitizeUser(user),
-      token: signToken(user._id),
     });
   } catch (err) {
     return next(err);
@@ -81,13 +81,21 @@ export async function login(req, res, next) {
       return next(new Error('Invalid email or password.'));
     }
 
+    user.role = normalizeUserRole(user.role);
+    res.cookie(AUTH_COOKIE_NAME, signAuthToken(user), getAuthCookieOptions());
+
     return res.status(200).json({
+      message: 'Login successful.',
       user: sanitizeUser(user),
-      token: signToken(user._id),
     });
   } catch (err) {
     return next(err);
   }
+}
+
+export async function logout(_req, res) {
+  res.clearCookie(AUTH_COOKIE_NAME, getAuthCookieOptions({ clear: true }));
+  return res.status(200).json({ message: 'Logged out successfully.' });
 }
 
 export async function getMe(req, res) {

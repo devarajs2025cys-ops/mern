@@ -3,16 +3,22 @@ import {
   createUser,
   deleteUser,
   getAllUsers,
+  getEmployees,
   getUserById,
   updateUser,
 } from '../controllers/userController.js';
+import { protect } from '../middleware/authMiddleware.js';
+import { authorizeRoles } from '../middleware/roleMiddleware.js';
 
 const userRouter = express.Router();
 
-userRouter.get('/', getAllUsers);
-userRouter.get('/:id', getUserById);
-userRouter.post('/', createUser);
-userRouter.put('/:id', updateUser);
-userRouter.delete('/:id', deleteUser);
+userRouter.use(protect);
+
+userRouter.get('/employees', authorizeRoles('Admin', 'Manager'), getEmployees);
+userRouter.get('/', authorizeRoles('Admin'), getAllUsers);
+userRouter.get('/:id', authorizeRoles('Admin', 'Manager'), getUserById);
+userRouter.post('/', authorizeRoles('Admin'), createUser);
+userRouter.put('/:id', authorizeRoles('Admin'), updateUser);
+userRouter.delete('/:id', authorizeRoles('Admin'), deleteUser);
 
 export default userRouter;
