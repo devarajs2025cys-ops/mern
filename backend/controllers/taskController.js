@@ -15,35 +15,41 @@ function sameId(a, b) {
   return Boolean(a && b && String(a) === String(b));
 }
 
-function buildParticipantFilters(user) {
-  const filters = [{ assignedTo: user._id }, { createdBy: user._id }];
+function buildAssigneeFilters(user) {
+  const filters = [{ assignedTo: user._id }];
   if (user.fullName) {
     filters.push({
+      assignedTo: null,
       assignedEmployee: new RegExp(`^${escapeRegex(user.fullName.trim())}$`, 'i'),
     });
   }
   return filters;
 }
 
-function isTaskPermittedForUser(task, user) {
-  const role = normalizeUserRole(user?.role);
-  if (role === 'Admin') return true;
-
-  const matchesAssignedName = Boolean(
+function matchesAssignee(task, user) {
+  if (task.assignedTo) {
+    return sameId(task.assignedTo, user?._id);
+  }
+  return Boolean(
     user?.fullName &&
       task.assignedEmployee &&
       task.assignedEmployee.trim().toLowerCase() === user.fullName.trim().toLowerCase()
   );
-  const isParticipant =
-    sameId(task.assignedTo, user?._id) ||
-    sameId(task.createdBy, user?._id) ||
-    matchesAssignedName;
+}
+
+function isTaskPermittedForUser(task, user) {
+  const role = normalizeUserRole(user?.role);
+  if (role === 'Admin') return true;
 
   if (role === 'Manager') {
-    return isParticipant || sameId(task.managerId, user?._id);
+    return (
+      matchesAssignee(task, user) ||
+      sameId(task.createdBy, user?._id) ||
+      sameId(task.managerId, user?._id)
+    );
   }
   if (role === 'Employee') {
-    return isParticipant;
+    return matchesAssignee(task, user);
   }
   return false;
 }
@@ -65,9 +71,15 @@ async function resolveAssignedUser({ assignedTo, assignedEmployee }) {
     if (!trimmedName) {
       return { assignedTo: null, assignedEmployee: '' };
     }
-    const matched = await User.findOne({
+    const candidates = await User.find({
       fullName: new RegExp(`^${escapeRegex(trimmedName)}$`, 'i'),
-    }).select('_id fullName');
+    })
+      .select('_id fullName role')
+      .lean();
+    const matched =
+      candidates.find((u) => normalizeUserRole(u.role) === 'Employee') ||
+      candidates[0] ||
+      null;
     return {
       assignedTo: matched?._id || null,
       assignedEmployee: trimmedName,
@@ -146,14 +158,23 @@ function formatTask(doc) {
 export async function getTasks(req, res, next) {
   try {
     const role = normalizeUserRole(req.user?.role);
-    let filter = {};
+    let filter;
 
-    if (role === 'Manager') {
+    if (role === 'Admin') {
+      filter = {};
+    } else if (role === 'Manager') {
       filter = {
-        $or: [...buildParticipantFilters(req.user), { managerId: req.user._id }],
+        $or: [
+          ...buildAssigneeFilters(req.user),
+          { createdBy: req.user._id },
+          { managerId: req.user._id },
+        ],
       };
     } else if (role === 'Employee') {
-      filter = { $or: buildParticipantFilters(req.user) };
+      filter = { $or: buildAssigneeFilters(req.user) };
+    } else {
+      res.status(403);
+      return next(new Error('Forbidden: unrecognized account role.'));
     }
 
     const tasks = await Task.find(filter).sort({ createdAt: -1 });

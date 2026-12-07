@@ -53,79 +53,108 @@ async function fetchDashboardPayload(role) {
 
 export default function DashboardPage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
-  const [tasks, setTasks] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [dataState, setDataState] = useState({
+    ownerKey: '',
+    tasks: [],
+    users: [],
+    error: '',
+  });
   const [busyId, setBusyId] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
   const [detailsTask, setDetailsTask] = useState(null);
 
   const role = user?.role || 'Employee';
+  const activeOwnerKey = user?.id ? `${user.id}:${role}` : '';
   const isAdmin = role === 'Admin';
   const isManager = role === 'Manager';
   const canCreateOrEdit = isAdmin || isManager;
 
+  const isSynced = Boolean(activeOwnerKey) && dataState.ownerKey === activeOwnerKey;
+  const tasks = isSynced ? dataState.tasks : [];
+  const users = isSynced ? dataState.users : [];
+  const error = isSynced ? dataState.error : '';
+  const loading = Boolean(authLoading || (isAuthenticated && !isSynced));
+
   const loadDashboardData = useCallback(async () => {
-    if (!isAuthenticated) return;
-    setLoading(true);
-    setError('');
+    if (!isAuthenticated || !activeOwnerKey) return;
     try {
       const data = await fetchDashboardPayload(role);
-      setTasks(data.tasks);
-      setUsers(data.users);
+      setDataState({
+        ownerKey: activeOwnerKey,
+        tasks: data.tasks,
+        users: data.users,
+        error: '',
+      });
     } catch (err) {
-      setError(
-        extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.')
-      );
-    } finally {
-      setLoading(false);
+      setDataState((prev) => ({
+        ownerKey: activeOwnerKey,
+        tasks: prev.ownerKey === activeOwnerKey ? prev.tasks : [],
+        users: prev.ownerKey === activeOwnerKey ? prev.users : [],
+        error: extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.'),
+      }));
     }
-  }, [isAuthenticated, role]);
+  }, [activeOwnerKey, isAuthenticated, role]);
 
   useEffect(() => {
-    if (authLoading || !isAuthenticated) return;
+    if (authLoading || !isAuthenticated || !activeOwnerKey) return;
 
     let active = true;
     fetchDashboardPayload(role)
       .then((data) => {
         if (!active) return;
-        setTasks(data.tasks);
-        setUsers(data.users);
-        setError('');
+        setDataState({
+          ownerKey: activeOwnerKey,
+          tasks: data.tasks,
+          users: data.users,
+          error: '',
+        });
       })
       .catch((err) => {
         if (!active) return;
-        setError(
-          extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.')
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        setDataState({
+          ownerKey: activeOwnerKey,
+          tasks: [],
+          users: [],
+          error: extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.'),
+        });
       });
     return () => {
       active = false;
     };
-  }, [authLoading, isAuthenticated, role]);
+  }, [activeOwnerKey, authLoading, isAuthenticated, role]);
 
   if (!authLoading && !isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
+  const updateTasksList = (updater) => {
+    setDataState((prev) => {
+      if (prev.ownerKey !== activeOwnerKey) return prev;
+      return { ...prev, error: '', tasks: updater(prev.tasks) };
+    });
+  };
+
+  const setDashboardError = (message) => {
+    setDataState((prev) => ({
+      ...prev,
+      ownerKey: activeOwnerKey,
+      error: message,
+    }));
+  };
+
   const handleToggleTask = async (task) => {
     const taskId = task.id || task._id;
     setBusyId(taskId);
-    setError('');
     try {
       const updated = await toggleTaskStatus(taskId, !task.completed);
-      setTasks((prev) =>
+      updateTasksList((prev) =>
         prev.map((item) => ((item.id || item._id) === taskId ? updated : item))
       );
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === taskId ? updated : prev
       );
     } catch (err) {
-      setError(extractApiError(err, 'Could not update task status.'));
+      setDashboardError(extractApiError(err, 'Could not update task status.'));
     } finally {
       setBusyId(null);
     }
@@ -133,10 +162,9 @@ export default function DashboardPage() {
 
   const handleDeleteTask = async (taskId) => {
     setBusyId(taskId);
-    setError('');
     try {
       await deleteTask(taskId);
-      setTasks((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
+      updateTasksList((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === taskId ? null : prev
       );
@@ -144,7 +172,7 @@ export default function DashboardPage() {
         prev && (prev.id || prev._id) === taskId ? null : prev
       );
     } catch (err) {
-      setError(extractApiError(err, 'Could not delete task.'));
+      setDashboardError(extractApiError(err, 'Could not delete task.'));
     } finally {
       setBusyId(null);
     }
@@ -152,7 +180,7 @@ export default function DashboardPage() {
 
   const handleTaskUpdated = (updatedTask) => {
     const updatedId = updatedTask.id || updatedTask._id;
-    setTasks((prev) =>
+    updateTasksList((prev) =>
       prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
     );
     setDetailsTask((prev) =>
@@ -163,7 +191,7 @@ export default function DashboardPage() {
 
   const handleReportUpdated = (updatedTask) => {
     const updatedId = updatedTask.id || updatedTask._id;
-    setTasks((prev) =>
+    updateTasksList((prev) =>
       prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
     );
     setDetailsTask((prev) =>
@@ -174,9 +202,10 @@ export default function DashboardPage() {
     );
   };
 
-  const employeeOptions = Array.from(
-    new Set([...users.map((u) => u.fullName), ...EMPLOYEES])
-  );
+  const employeeOptions =
+    users.length > 0
+      ? users.map((u) => u.fullName)
+      : EMPLOYEES;
 
   const completedCount = tasks.filter((t) => t.completed).length;
 
@@ -196,7 +225,7 @@ export default function DashboardPage() {
                 ? 'Full Admin access to all tasks and team accounts.'
                 : isManager
                   ? 'Manager view for assigned team tasks and employee directory.'
-                  : 'Employee view showing your permitted tasks.'}
+                  : 'Employee view showing only tasks assigned to you.'}
             </p>
           </div>
 
@@ -205,7 +234,7 @@ export default function DashboardPage() {
               type="button"
               variant="outline"
               onClick={loadDashboardData}
-              disabled={loading || authLoading}
+              disabled={loading}
               className="h-9 gap-1.5 border-zinc-300 text-zinc-800"
             >
               <RefreshCw
@@ -254,7 +283,7 @@ export default function DashboardPage() {
           <Card className="border-zinc-200 bg-white py-4 shadow-xs">
             <CardHeader className="pb-1">
               <CardDescription className="text-xs font-medium text-zinc-500">
-                Visible Tasks
+                {isAdmin ? 'All Tasks' : 'Your Assigned Tasks'}
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-zinc-900">
                 {loading ? '—' : tasks.length}
@@ -289,7 +318,7 @@ export default function DashboardPage() {
           <Card className="border-zinc-200 bg-white shadow-xs lg:col-span-7">
             <CardHeader className="border-b border-zinc-100 pb-4">
               <CardTitle className="text-base font-semibold text-zinc-900">
-                MongoDB Tasks
+                {isAdmin ? 'MongoDB Tasks' : 'Your Assigned Tasks'}
               </CardTitle>
               <CardDescription className="text-xs text-zinc-500">
                 Toggle completion or inspect any permitted task
@@ -308,7 +337,7 @@ export default function DashboardPage() {
                 </div>
               ) : tasks.length === 0 ? (
                 <p className="py-6 text-center text-sm text-zinc-500">
-                  No tasks assigned to your view yet.
+                  No tasks assigned to your account yet.
                 </p>
               ) : (
                 <ul className="divide-y divide-zinc-100">
@@ -520,6 +549,7 @@ export default function DashboardPage() {
               onTaskUpdated={handleTaskUpdated}
               onCancelEdit={() => setEditingTask(null)}
               employees={employeeOptions}
+              assigneeUsers={users}
             />
           </div>
         </div>

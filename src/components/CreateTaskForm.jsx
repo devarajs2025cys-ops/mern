@@ -66,10 +66,12 @@ export default function CreateTaskForm({
   onCancelEdit,
   lastSubmitted,
   employees = EMPLOYEES,
+  assigneeUsers = [],
 }) {
   const [submitError, setSubmitError] = useState('');
   const [summaryError, setSummaryError] = useState('');
   const [isSummarizing, setIsSummarizing] = useState(false);
+  const [assigneeDraft, setAssigneeDraft] = useState({ key: 'new', id: undefined });
   const [reportDraft, setReportDraft] = useState({
     key: 'new',
     file: null,
@@ -110,10 +112,72 @@ export default function CreateTaskForm({
     }
   }, [editingTask, reset]);
 
-  const employeeOptions = editingTask?.assignedEmployee &&
-    !employees.includes(editingTask.assignedEmployee)
-    ? [editingTask.assignedEmployee, ...employees]
-    : employees;
+  const roleRank = { Employee: 0, Manager: 1, Admin: 2 };
+  const baseAssigneeOptions =
+    assigneeUsers.length > 0
+      ? [...assigneeUsers]
+          .sort(
+            (a, b) =>
+              (roleRank[a.role] ?? 3) - (roleRank[b.role] ?? 3) ||
+              a.fullName.localeCompare(b.fullName)
+          )
+          .map((u) => ({
+            value: u.id,
+            id: u.id,
+            fullName: u.fullName,
+            label: `${u.fullName} (${u.role}${u.email ? ` — ${u.email}` : ''})`,
+          }))
+      : employees.map((name) => ({
+          value: name,
+          id: null,
+          fullName: name,
+          label: name,
+        }));
+
+  const watchedAssignedEmployee = useWatch({
+    control,
+    name: 'assignedEmployee',
+    defaultValue: '',
+  });
+  const activeAssigneeId =
+    assigneeDraft.key === formKey && assigneeDraft.id !== undefined
+      ? assigneeDraft.id
+      : editingTask?.assignedTo ||
+        baseAssigneeOptions.find((opt) => opt.fullName === watchedAssignedEmployee)?.id ||
+        null;
+
+  const assigneeOptions =
+    editingTask?.assignedEmployee &&
+    !baseAssigneeOptions.some(
+      (opt) =>
+        (activeAssigneeId && opt.id === activeAssigneeId) ||
+        opt.fullName === editingTask.assignedEmployee
+    )
+      ? [
+          {
+            value: editingTask.assignedTo || editingTask.assignedEmployee,
+            id: editingTask.assignedTo || null,
+            fullName: editingTask.assignedEmployee,
+            label: editingTask.assignedEmployee,
+          },
+          ...baseAssigneeOptions,
+        ]
+      : baseAssigneeOptions;
+
+  const selectedAssigneeOption = assigneeOptions.find(
+    (opt) =>
+      (activeAssigneeId && opt.id === activeAssigneeId) ||
+      opt.fullName === watchedAssignedEmployee
+  );
+
+  const handleAssigneeSelect = (event) => {
+    const picked = assigneeOptions.find((opt) => opt.value === event.target.value);
+    setAssigneeDraft({ key: formKey, id: picked?.id || null });
+    setValue('assignedEmployee', picked ? picked.fullName : '', {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
   const description = useWatch({
     control,
     name: 'description',
@@ -185,25 +249,31 @@ export default function CreateTaskForm({
   const onSubmit = async (data) => {
     setSubmitError('');
     let savedTask = null;
+    const payload = {
+      ...data,
+      ...(selectedAssigneeOption?.id ? { assignedTo: selectedAssigneeOption.id } : {}),
+    };
     try {
       if (isEditing) {
         const taskId = editingTask.id || editingTask._id;
-        savedTask = await updateTask(taskId, data);
+        savedTask = await updateTask(taskId, payload);
         if (selectedReportFile) {
           savedTask = await uploadTaskReport(savedTask.id || savedTask._id, selectedReportFile);
         }
         console.log('Updated Task:', savedTask);
         clearSelectedReport();
+        setAssigneeDraft({ key: formKey, id: undefined });
         if (onTaskUpdated) {
           onTaskUpdated(savedTask);
         }
       } else {
-        console.log('Submitted Task:', data);
-        savedTask = await createTask(data);
+        console.log('Submitted Task:', payload);
+        savedTask = await createTask(payload);
         if (selectedReportFile) {
           savedTask = await uploadTaskReport(savedTask.id || savedTask._id, selectedReportFile);
         }
         clearSelectedReport();
+        setAssigneeDraft({ key: formKey, id: undefined });
         if (onTaskCreated) {
           onTaskCreated(savedTask);
         }
@@ -312,16 +382,18 @@ export default function CreateTaskForm({
               <Label htmlFor="task-employee" className="text-zinc-700">
                 Assigned Employee
               </Label>
+              <input type="hidden" {...register('assignedEmployee')} />
               <select
                 id="task-employee"
                 aria-invalid={Boolean(errors.assignedEmployee)}
+                value={selectedAssigneeOption?.value || ''}
+                onChange={handleAssigneeSelect}
                 className={cn(selectClassName, 'mt-1.5')}
-                {...register('assignedEmployee')}
               >
                 <option value="">Select employee...</option>
-                {employeeOptions.map((employee) => (
-                  <option key={employee} value={employee}>
-                    {employee}
+                {assigneeOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>

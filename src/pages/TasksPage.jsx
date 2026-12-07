@@ -30,22 +30,35 @@ const STATUS_VARIANTS = {
 
 export default function TasksPage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
-  const [tasks, setTasks] = useState([]);
-  const [employees, setEmployees] = useState(EMPLOYEES);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [dataState, setDataState] = useState({
+    ownerKey: '',
+    tasks: [],
+    assigneeUsers: [],
+    error: '',
+  });
   const [lastSubmitted, setLastSubmitted] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
   const [detailsTask, setDetailsTask] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
   const role = user?.role || 'Employee';
+  const activeOwnerKey = user?.id ? `${user.id}:${role}` : '';
   const isAdmin = role === 'Admin';
   const isManager = role === 'Manager';
   const canCreateOrEdit = isAdmin || isManager;
 
+  const isSynced = Boolean(activeOwnerKey) && dataState.ownerKey === activeOwnerKey;
+  const tasks = isSynced ? dataState.tasks : [];
+  const assigneeUsers = isSynced ? dataState.assigneeUsers : [];
+  const employees =
+    assigneeUsers.length > 0
+      ? assigneeUsers.map((u) => u.fullName)
+      : EMPLOYEES;
+  const loadError = isSynced ? dataState.error : '';
+  const loading = Boolean(authLoading || (isAuthenticated && !isSynced));
+
   useEffect(() => {
-    if (authLoading || !isAuthenticated) return;
+    if (authLoading || !isAuthenticated || !activeOwnerKey) return;
 
     let active = true;
     Promise.all([
@@ -58,39 +71,46 @@ export default function TasksPage() {
     ])
       .then(([tasksData, usersData]) => {
         if (!active) return;
-        setTasks(Array.isArray(tasksData) ? tasksData : []);
-        if (Array.isArray(usersData) && usersData.length > 0) {
-          const names = Array.from(
-            new Set([...usersData.map((u) => u.fullName), ...EMPLOYEES])
-          );
-          setEmployees(names);
-        }
-        setLoadError('');
+        setDataState({
+          ownerKey: activeOwnerKey,
+          tasks: Array.isArray(tasksData) ? tasksData : [],
+          assigneeUsers: Array.isArray(usersData) ? usersData : [],
+          error: '',
+        });
       })
       .catch((err) => {
         if (!active) return;
-        setLoadError(extractApiError(err, 'Unable to load saved tasks from MongoDB.'));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        setDataState({
+          ownerKey: activeOwnerKey,
+          tasks: [],
+          assigneeUsers: [],
+          error: extractApiError(err, 'Unable to load saved tasks from MongoDB.'),
+        });
       });
     return () => {
       active = false;
     };
-  }, [authLoading, isAuthenticated, isAdmin, isManager]);
+  }, [activeOwnerKey, authLoading, isAuthenticated, isAdmin, isManager]);
 
   if (!authLoading && !isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
+  const updateTasksList = (updater) => {
+    setDataState((prev) => {
+      if (prev.ownerKey !== activeOwnerKey) return prev;
+      return { ...prev, error: '', tasks: updater(prev.tasks) };
+    });
+  };
+
   const handleTaskCreated = (savedTask) => {
-    setTasks((prev) => [savedTask, ...prev]);
+    updateTasksList((prev) => [savedTask, ...prev]);
     setLastSubmitted(savedTask);
   };
 
   const handleTaskUpdated = (updatedTask) => {
     const updatedId = updatedTask.id || updatedTask._id;
-    setTasks((prev) =>
+    updateTasksList((prev) =>
       prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
     );
     setDetailsTask((prev) =>
@@ -102,7 +122,7 @@ export default function TasksPage() {
 
   const handleReportUpdated = (updatedTask) => {
     const updatedId = updatedTask.id || updatedTask._id;
-    setTasks((prev) =>
+    updateTasksList((prev) =>
       prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
     );
     setDetailsTask((prev) =>
@@ -116,12 +136,15 @@ export default function TasksPage() {
   const handleToggleStatus = async (task) => {
     const taskId = task.id || task._id;
     setBusyId(taskId);
-    setLoadError('');
     try {
       const updated = await toggleTaskStatus(taskId, !task.completed);
       handleReportUpdated(updated);
     } catch (err) {
-      setLoadError(extractApiError(err, 'Could not update task status.'));
+      setDataState((prev) => ({
+        ...prev,
+        ownerKey: activeOwnerKey,
+        error: extractApiError(err, 'Could not update task status.'),
+      }));
     } finally {
       setBusyId(null);
     }
@@ -134,10 +157,9 @@ export default function TasksPage() {
 
   const handleDeleteTask = async (taskId) => {
     setBusyId(taskId);
-    setLoadError('');
     try {
       await deleteTask(taskId);
-      setTasks((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
+      updateTasksList((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
       if ((editingTask?.id || editingTask?._id) === taskId) {
         setEditingTask(null);
       }
@@ -145,7 +167,11 @@ export default function TasksPage() {
         setDetailsTask(null);
       }
     } catch (err) {
-      setLoadError(extractApiError(err, 'Could not delete task.'));
+      setDataState((prev) => ({
+        ...prev,
+        ownerKey: activeOwnerKey,
+        error: extractApiError(err, 'Could not delete task.'),
+      }));
     } finally {
       setBusyId(null);
     }
@@ -161,8 +187,8 @@ export default function TasksPage() {
           </div>
           <p className="mt-1 text-sm text-zinc-600">
             {canCreateOrEdit
-              ? 'Create, edit, and manage tasks persisted in MongoDB.'
-              : 'View your assigned tasks, update status, and attach completion reports.'}
+              ? 'Create, assign, and manage tasks persisted in MongoDB.'
+              : 'Showing only tasks assigned to your account.'}
           </p>
         </div>
 
@@ -172,8 +198,9 @@ export default function TasksPage() {
             onTaskUpdated={handleTaskUpdated}
             editingTask={editingTask}
             onCancelEdit={() => setEditingTask(null)}
-            lastSubmitted={lastSubmitted}
+            lastSubmitted={lastSubmitted && isSynced ? lastSubmitted : null}
             employees={employees}
+            assigneeUsers={assigneeUsers}
           />
         )}
 
@@ -192,7 +219,7 @@ export default function TasksPage() {
         {!loading && tasks.length > 0 && (
           <section className="space-y-3" aria-label="Saved tasks">
             <h2 className="text-sm font-semibold text-zinc-700">
-              Saved Tasks ({tasks.length})
+              {isAdmin ? 'All Tasks' : 'Your Assigned Tasks'} ({tasks.length})
             </h2>
             {tasks.map((task) => {
               const taskId = task.id || task._id;

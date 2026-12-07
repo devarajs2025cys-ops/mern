@@ -75,9 +75,12 @@ const DEFAULT_TASKS = [
 
 async function migrateLegacyRoles() {
   await Promise.all([
-    User.updateMany({ role: 'admin' }, { $set: { role: 'Admin' } }),
-    User.updateMany({ role: 'manager' }, { $set: { role: 'Manager' } }),
-    User.updateMany({ role: { $in: ['member', 'employee'] } }, { $set: { role: 'Employee' } }),
+    User.collection.updateMany({ role: 'admin' }, { $set: { role: 'Admin' } }),
+    User.collection.updateMany({ role: 'manager' }, { $set: { role: 'Manager' } }),
+    User.collection.updateMany(
+      { role: { $in: ['member', 'employee'] } },
+      { $set: { role: 'Employee' } }
+    ),
   ]);
 }
 

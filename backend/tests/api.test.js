@@ -340,6 +340,38 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
       false
     );
 
+    const jordanTasks = await request('/api/tasks', { cookie: jordanCookie });
+    assert.equal(jordanTasks.status, 200);
+    assert.ok(jordanTasks.data.some((t) => t.id === adminPrivateTask.data.id));
+    assert.equal(
+      jordanTasks.data.some((t) => t.id === mgrCreatedTask.data.id),
+      false
+    );
+
+    // Duplicate display name must NOT leak assignedTo tasks to another employee with same name
+    const duplicateMayaReg = await request('/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Maya Chen',
+        email: 'maya-duplicate@pulseworks.ai',
+        password: 'Password123!',
+        role: 'Employee',
+      },
+    });
+    assert.equal(duplicateMayaReg.status, 201);
+    const duplicateMayaTasks = await request('/api/tasks', {
+      cookie: duplicateMayaReg.cookiePair,
+    });
+    assert.equal(duplicateMayaTasks.status, 200);
+    assert.equal(
+      duplicateMayaTasks.data.some((t) => t.id === mgrCreatedTask.data.id),
+      false
+    );
+    await request(`/api/users/${duplicateMayaReg.data.user.id}`, {
+      method: 'DELETE',
+      cookie: adminCookie,
+    });
+
     // Direct access and updates: Manager cannot read/edit Admin-private task
     assert.equal(
       (await request(`/api/tasks/${adminPrivateTask.data.id}`, { cookie: managerCookie })).status,
