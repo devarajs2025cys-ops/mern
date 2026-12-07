@@ -14,6 +14,7 @@ import aiRoutes from './routes/aiRoutes.js';
 import activityRoutes from './routes/activityRoutes.js';
 import teamRoutes from './routes/teamRoutes.js';
 import projectRoutes from './routes/projectRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 
 const app = express();
 
@@ -46,6 +47,7 @@ app.use('/api/activities', activityRoutes);
 app.use('/api/notifications', activityRoutes);
 app.use('/api/teams', teamRoutes);
 app.use('/api/projects', projectRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 app.use((req, res, next) => {
   res.status(404);

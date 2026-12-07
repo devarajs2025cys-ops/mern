@@ -9,11 +9,13 @@ import {
   updateUserStatus,
 } from '../controllers/userController.js';
 import { protect } from '../middleware/authMiddleware.js';
+import { adminRateLimiter } from '../middleware/rateLimitMiddleware.js';
 import { authorizeRoles } from '../middleware/roleMiddleware.js';
 
 const userRouter = express.Router();
 
 userRouter.use(protect);
+userRouter.use(adminRateLimiter);
 
 userRouter.get('/employees', authorizeRoles('Admin', 'Manager'), getEmployees);
 userRouter.get('/', authorizeRoles('Admin'), getAllUsers);

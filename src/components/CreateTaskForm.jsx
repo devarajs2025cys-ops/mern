@@ -41,6 +41,8 @@ const EMPTY_VALUES = {
   priority: '',
   dueDate: '',
   status: '',
+  project: '',
+  team: '',
 };
 
 const selectClassName =
@@ -67,6 +69,8 @@ export default function CreateTaskForm({
   lastSubmitted,
   employees = EMPLOYEES,
   assigneeUsers = [],
+  teams = [],
+  projects = [],
 }) {
   const [submitError, setSubmitError] = useState('');
   const [summaryError, setSummaryError] = useState('');
@@ -106,27 +110,58 @@ export default function CreateTaskForm({
         priority: editingTask.priority || '',
         dueDate: editingTask.dueDate || '',
         status: editingTask.status || 'Pending',
+        project: editingTask.project ? String(editingTask.project) : '',
+        team: editingTask.team ? String(editingTask.team) : '',
       });
     } else {
       reset(EMPTY_VALUES);
     }
   }, [editingTask, reset]);
 
+  const watchedProjectId = useWatch({ control, name: 'project', defaultValue: '' });
+  const watchedTeamId = useWatch({ control, name: 'team', defaultValue: '' });
+
+  const selectedProject = projects.find((p) => p.id === watchedProjectId) || null;
+  const linkedTeamId =
+    watchedTeamId ||
+    selectedProject?.team?.id ||
+    (typeof selectedProject?.team === 'string' ? selectedProject.team : '') ||
+    '';
+  const selectedTeam = teams.find((t) => t.id === linkedTeamId) || null;
+
+  const scopedMemberIds = new Set([
+    ...(selectedProject?.members || []).map((m) => m.id || String(m)),
+    ...(selectedTeam?.members || []).map((m) => m.id || String(m)),
+    ...(selectedTeam?.lead
+      ? [selectedTeam.lead.id || String(selectedTeam.lead)]
+      : []),
+  ]);
+
   const roleRank = { Employee: 0, Manager: 1, Admin: 2 };
-  const baseAssigneeOptions =
+  const sortedDirectory =
     assigneeUsers.length > 0
-      ? [...assigneeUsers]
-          .sort(
-            (a, b) =>
-              (roleRank[a.role] ?? 3) - (roleRank[b.role] ?? 3) ||
-              a.fullName.localeCompare(b.fullName)
-          )
-          .map((u) => ({
-            value: u.id,
-            id: u.id,
-            fullName: u.fullName,
-            label: `${u.fullName} (${u.role}${u.email ? ` — ${u.email}` : ''})`,
-          }))
+      ? [...assigneeUsers].sort(
+          (a, b) =>
+            (roleRank[a.role] ?? 3) - (roleRank[b.role] ?? 3) ||
+            a.fullName.localeCompare(b.fullName)
+        )
+      : [];
+
+  const matchingScopedUsers =
+    (watchedProjectId || watchedTeamId) && scopedMemberIds.size > 0
+      ? sortedDirectory.filter((u) => scopedMemberIds.has(u.id))
+      : [];
+  const isScopedByMembers = matchingScopedUsers.length > 0;
+  const displayedUsers = isScopedByMembers ? matchingScopedUsers : sortedDirectory;
+
+  const baseAssigneeOptions =
+    displayedUsers.length > 0
+      ? displayedUsers.map((u) => ({
+          value: u.id,
+          id: u.id,
+          fullName: u.fullName,
+          label: `${u.fullName} (${u.role}${u.email ? ` — ${u.email}` : ''})`,
+        }))
       : employees.map((name) => ({
           value: name,
           id: null,
@@ -251,6 +286,8 @@ export default function CreateTaskForm({
     let savedTask = null;
     const payload = {
       ...data,
+      project: data.project || null,
+      team: data.team || null,
       ...(selectedAssigneeOption?.id ? { assignedTo: selectedAssigneeOption.id } : {}),
     };
     try {
@@ -377,6 +414,46 @@ export default function CreateTaskForm({
             )}
           </div>
 
+          {(projects.length > 0 || teams.length > 0) && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="task-project" className="text-zinc-700">
+                  Project <span className="font-normal text-zinc-500">(Optional)</span>
+                </Label>
+                <select
+                  id="task-project"
+                  className={cn(selectClassName, 'mt-1.5')}
+                  {...register('project')}
+                >
+                  <option value="">No project linked</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <Label htmlFor="task-team" className="text-zinc-700">
+                  Team <span className="font-normal text-zinc-500">(Optional)</span>
+                </Label>
+                <select
+                  id="task-team"
+                  className={cn(selectClassName, 'mt-1.5')}
+                  {...register('team')}
+                >
+                  <option value="">No team linked</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <Label htmlFor="task-employee" className="text-zinc-700">
@@ -397,6 +474,11 @@ export default function CreateTaskForm({
                   </option>
                 ))}
               </select>
+              {isScopedByMembers && (
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  Showing members from the selected project/team.
+                </p>
+              )}
               <FieldError message={errors.assignedEmployee?.message} />
             </div>
 

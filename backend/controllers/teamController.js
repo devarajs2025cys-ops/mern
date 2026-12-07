@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import { syncUsersRoom } from '../config/socketConfig.js';
+import Project from '../models/Project.js';
+import Task from '../models/Task.js';
 import Team from '../models/Team.js';
 import User, { normalizeUserRole } from '../models/User.js';
 import {
@@ -40,6 +42,20 @@ function canManageTeam(team, user) {
   const userId = String(user._id);
   const leadId = team.lead?._id ? String(team.lead._id) : team.lead ? String(team.lead) : '';
   return String(team.createdBy) === userId || leadId === userId;
+}
+
+function canViewTeam(team, user) {
+  const role = normalizeUserRole(user?.role);
+  if (role === 'Admin') return true;
+  const userId = String(user?._id || '');
+  const leadId = team.lead?._id ? String(team.lead._id) : team.lead ? String(team.lead) : '';
+  const isMember =
+    Array.isArray(team.members) &&
+    team.members.some((m) => String(m?._id || m) === userId);
+  if (role === 'Manager') {
+    return String(team.createdBy) === userId || leadId === userId || isMember;
+  }
+  return leadId === userId || isMember;
 }
 
 export async function getTeams(req, res, next) {
@@ -243,6 +259,14 @@ export async function addTeamMember(req, res, next) {
       return next(new Error('Forbidden: you do not have permission to update this team.'));
     }
 
+    const alreadyMember = team.members.some(
+      (existingId) => String(existingId) === String(member._id)
+    );
+    if (alreadyMember) {
+      res.status(409);
+      return next(new Error('User is already a member of this team.'));
+    }
+
     const updatedIds = uniqueObjectIds([...team.members, member._id]);
     team.members = updatedIds;
     const saved = await team.save();
@@ -342,6 +366,107 @@ export async function removeTeamMember(req, res, next) {
     );
 
     return res.status(200).json(payload);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function getTeamById(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    return next(new Error('Invalid team identifier.'));
+  }
+
+  try {
+    const team = await Team.findById(req.params.id)
+      .populate('lead', 'fullName email role isActive')
+      .populate('members', 'fullName email role isActive');
+
+    if (!team) {
+      res.status(404);
+      return next(new Error('Team not found.'));
+    }
+
+    if (!canViewTeam(team, req.user)) {
+      res.status(403);
+      return next(new Error('Forbidden: you do not have access to this team.'));
+    }
+
+    const projects = await Project.find({ team: team._id })
+      .select('name description status startDate endDate')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      ...formatTeam(team),
+      projects: projects.map((project) => ({
+        id: String(project._id),
+        _id: String(project._id),
+        name: project.name,
+        description: project.description || '',
+        status: project.status,
+        startDate: project.startDate || '',
+        endDate: project.endDate || '',
+      })),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function deleteTeam(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    return next(new Error('Invalid team identifier.'));
+  }
+
+  try {
+    const team = await Team.findById(req.params.id);
+    if (!team) {
+      res.status(404);
+      return next(new Error('Team not found.'));
+    }
+
+    const memberIds = uniqueObjectIds([
+      ...(team.members || []),
+      ...(team.lead ? [team.lead] : []),
+    ]);
+    const room = `team:${String(team._id)}`;
+    const teamName = team.name;
+    const teamId = String(team._id);
+
+    await Promise.all([
+      Project.updateMany({ team: team._id }, { $set: { team: null } }),
+      Task.updateMany({ team: team._id }, { $set: { team: null } }),
+      Team.findByIdAndDelete(team._id),
+    ]);
+
+    await recordAndBroadcastActivity({
+      app: req.app,
+      type: 'team.deleted',
+      category: 'Team',
+      message: `${req.user.fullName} deleted team "${teamName}".`,
+      performedBy: req.user._id,
+      performedByName: req.user.fullName,
+      targetUsers: memberIds,
+      targetTeam: team._id,
+      targetTeamName: teamName,
+      rooms: [room, ...memberIds.map((id) => `user:${id}`)],
+    });
+
+    emitRealtimeEvent(
+      req.app,
+      ['role:Admin', room, ...memberIds.map((id) => `user:${id}`)],
+      'team:deleted',
+      { id: teamId }
+    );
+
+    syncUsersRoom(req.app.get('io'), memberIds, room, 'leave');
+
+    return res.status(200).json({
+      message: 'Team deleted successfully.',
+      id: teamId,
+    });
   } catch (err) {
     return next(err);
   }

@@ -23,8 +23,8 @@ export async function summarizeTask(prompt) {
   return response.data.response;
 }
 
-export async function fetchTasks() {
-  const response = await apiClient.get('/tasks');
+export async function fetchTasks(params = {}) {
+  const response = await apiClient.get('/tasks', { params });
   return response.data;
 }
 
@@ -88,8 +88,8 @@ export async function deleteTask(id) {
   return response.data;
 }
 
-export async function fetchUsers() {
-  const response = await apiClient.get('/users');
+export async function fetchUsers(params = {}) {
+  const response = await apiClient.get('/users', { params });
   return response.data;
 }
 
@@ -182,6 +182,11 @@ export async function fetchTeams() {
   return response.data;
 }
 
+export async function fetchTeamById(id) {
+  const response = await apiClient.get(`/teams/${id}`);
+  return response.data;
+}
+
 export async function createTeam(payload) {
   const response = await apiClient.post('/teams', payload);
   return response.data;
@@ -189,6 +194,11 @@ export async function createTeam(payload) {
 
 export async function updateTeam(id, payload) {
   const response = await apiClient.put(`/teams/${id}`, payload);
+  return response.data;
+}
+
+export async function deleteTeam(id) {
+  const response = await apiClient.delete(`/teams/${id}`);
   return response.data;
 }
 
@@ -207,6 +217,11 @@ export async function fetchProjects() {
   return response.data;
 }
 
+export async function fetchProjectById(id) {
+  const response = await apiClient.get(`/projects/${id}`);
+  return response.data;
+}
+
 export async function createProject(payload) {
   const response = await apiClient.post('/projects', payload);
   return response.data;
@@ -214,5 +229,15 @@ export async function createProject(payload) {
 
 export async function updateProject(id, payload) {
   const response = await apiClient.put(`/projects/${id}`, payload);
+  return response.data;
+}
+
+export async function deleteProject(id) {
+  const response = await apiClient.delete(`/projects/${id}`);
+  return response.data;
+}
+
+export async function fetchDashboardSummary() {
+  const response = await apiClient.get('/dashboard/summary');
   return response.data;
 }

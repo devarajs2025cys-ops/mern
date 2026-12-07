@@ -30,10 +30,62 @@ async function getOtherAdminIds(excludeUserId) {
   return admins.map((a) => String(a._id));
 }
 
-export async function getAllUsers(_req, res, next) {
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export async function getAllUsers(req, res, next) {
   try {
-    const users = await User.find({}).sort({ createdAt: 1 });
-    return res.status(200).json(users.map(sanitizeUser));
+    const query = {};
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), 'i');
+      query.$or = [{ fullName: regex }, { email: regex }];
+    }
+
+    const rawRole = typeof req.query.role === 'string' ? req.query.role.trim() : '';
+    if (rawRole && rawRole.toLowerCase() !== 'all') {
+      const normalizedRole = normalizeUserRole(rawRole);
+      if (USER_ROLES.includes(normalizedRole)) {
+        query.role = {
+          $in: [normalizedRole, normalizedRole.toLowerCase()],
+        };
+      }
+    }
+
+    const rawIsActive = req.query.isActive;
+    if (rawIsActive === 'true' || rawIsActive === true) {
+      query.isActive = { $ne: false };
+    } else if (rawIsActive === 'false' || rawIsActive === false) {
+      query.isActive = false;
+    }
+
+    const isPaginated =
+      req.query.page !== undefined ||
+      req.query.limit !== undefined ||
+      req.query.paginated === 'true';
+
+    if (!isPaginated) {
+      const users = await User.find(query).sort({ createdAt: 1 });
+      return res.status(200).json(users.map(sanitizeUser));
+    }
+
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+    const skip = (page - 1) * limit;
+
+    const [total, users] = await Promise.all([
+      User.countDocuments(query),
+      User.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+    ]);
+
+    return res.status(200).json({
+      users: users.map(sanitizeUser),
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
   } catch (err) {
     return next(err);
   }

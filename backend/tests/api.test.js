@@ -1182,4 +1182,250 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
       }
     }
   });
+
+  it('supports Task 15 user search/role/active filters, pagination, and rate-limit headers', async () => {
+    const adminAuth = await loginAs('priya@pulseworks.ai');
+    assert.equal(adminAuth.status, 200);
+    const adminCookie = adminAuth.cookiePair;
+
+    // Rate-limit headers present on sensitive admin/auth endpoints
+    const rlFetch = await fetch(`${baseUrl}/api/users?paginated=true&page=1&limit=2`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(rlFetch.status, 200);
+    assert.ok(rlFetch.headers.get('ratelimit') || rlFetch.headers.get('ratelimit-limit'));
+    const page1 = await rlFetch.json();
+    assert.equal(page1.page, 1);
+    assert.equal(page1.limit, 2);
+    assert.ok(Array.isArray(page1.users));
+    assert.equal(page1.users.length, 2);
+    assert.ok(page1.total >= 5);
+    assert.ok(page1.totalPages >= 3);
+
+    // Search + Role filter
+    const searchRes = await request(
+      '/api/users?paginated=true&search=maya&role=Employee&isActive=true',
+      { cookie: adminCookie }
+    );
+    assert.equal(searchRes.status, 200);
+    assert.ok(searchRes.data.users.some((u) => u.email === 'maya@pulseworks.ai'));
+    assert.ok(searchRes.data.users.every((u) => u.role === 'Employee'));
+  });
+
+  it('enforces Task 15 team duplicate rejection (409), project timelines & progress tracking, task filters/In Review, and dashboard summary', async () => {
+    const adminAuth = await loginAs('priya@pulseworks.ai');
+    const managerAuth = await loginAs('alex@pulseworks.ai');
+    const mayaAuth = await loginAs('maya@pulseworks.ai');
+    const jordanAuth = await loginAs('jordan@pulseworks.ai');
+
+    const adminCookie = adminAuth.cookiePair;
+    const managerCookie = managerAuth.cookiePair;
+    const mayaCookie = mayaAuth.cookiePair;
+    const jordanCookie = jordanAuth.cookiePair;
+
+    // 1. Team CRUD, leader assignment, duplicate rejection (409), getTeamById, deleteTeam
+    const createTeamRes = await request('/api/teams', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Task 15 Squad',
+        description: 'Core platform delivery squad',
+        lead: managerAuth.data.user.id,
+        members: [managerAuth.data.user.id, mayaAuth.data.user.id],
+      },
+    });
+    assert.equal(createTeamRes.status, 201);
+    const teamId = createTeamRes.data.id;
+    assert.equal(createTeamRes.data.lead.id, managerAuth.data.user.id);
+
+    const dupMemberRes = await request(`/api/teams/${teamId}/members`, {
+      method: 'POST',
+      cookie: adminCookie,
+      body: { userId: mayaAuth.data.user.id },
+    });
+    assert.equal(dupMemberRes.status, 409);
+
+    const nonMemberTeamView = await request(`/api/teams/${teamId}`, {
+      cookie: jordanCookie,
+    });
+    assert.equal(nonMemberTeamView.status, 403);
+
+    const memberTeamView = await request(`/api/teams/${teamId}`, {
+      cookie: mayaCookie,
+    });
+    assert.equal(memberTeamView.status, 200);
+    assert.equal(memberTeamView.data.lead.id, managerAuth.data.user.id);
+
+    // 2. Project validation (endDate < startDate -> 400), create, access check, progress tracking
+    const badDatesRes = await request('/api/projects', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Invalid Schedule Project',
+        startDate: '2026-12-20',
+        endDate: '2026-12-01',
+      },
+    });
+    assert.equal(badDatesRes.status, 400);
+
+    const createProjectRes = await request('/api/projects', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'Task 15 Release Portal',
+        description: 'Deliver unified project tracking',
+        startDate: '2026-12-01',
+        endDate: '2026-12-31',
+        status: 'Active',
+        team: teamId,
+        managerId: managerAuth.data.user.id,
+      },
+    });
+    assert.equal(createProjectRes.status, 201);
+    const projectId = createProjectRes.data.id;
+    assert.equal(createProjectRes.data.startDate, '2026-12-01');
+    assert.equal(createProjectRes.data.endDate, '2026-12-31');
+    assert.equal(createProjectRes.data.manager.id, managerAuth.data.user.id);
+
+    const unassignedProjView = await request(`/api/projects/${projectId}`, {
+      cookie: jordanCookie,
+    });
+    assert.equal(unassignedProjView.status, 403);
+
+    // 3. Task reference validation (404 on unknown project), In Review workflow, search/filter/pagination
+    const missingProjTask = await request('/api/tasks', {
+      method: 'POST',
+      cookie: managerCookie,
+      body: {
+        title: 'Broken Project Ref',
+        description: 'Should fail validation',
+        assignedEmployee: 'Maya Chen',
+        assignedTo: mayaAuth.data.user.id,
+        priority: 'Medium',
+        dueDate: '2026-12-28',
+        project: '000000000000000000000001',
+      },
+    });
+    assert.equal(missingProjTask.status, 404);
+
+    const overdueTaskRes = await request('/api/tasks', {
+      method: 'POST',
+      cookie: managerCookie,
+      body: {
+        title: 'Task15 Review Deliverable',
+        description: 'Pending engineering signoff',
+        assignedEmployee: 'Maya Chen',
+        assignedTo: mayaAuth.data.user.id,
+        priority: 'High',
+        dueDate: '2020-01-15',
+        status: 'Not Started',
+        project: projectId,
+        team: teamId,
+      },
+    });
+    assert.equal(overdueTaskRes.status, 201);
+    const reviewTaskId = overdueTaskRes.data.id;
+
+    // Employee updates progress to In Review
+    const inReviewRes = await request(`/api/tasks/${reviewTaskId}`, {
+      method: 'PATCH',
+      cookie: mayaCookie,
+      body: { status: 'In Review' },
+    });
+    assert.equal(inReviewRes.status, 200);
+    assert.equal(inReviewRes.data.status, 'In Review');
+
+    const completedTaskRes = await request('/api/tasks', {
+      method: 'POST',
+      cookie: managerCookie,
+      body: {
+        title: 'Task15 Completed Milestone',
+        description: 'Already finished item',
+        assignedEmployee: 'Maya Chen',
+        assignedTo: mayaAuth.data.user.id,
+        priority: 'Low',
+        dueDate: '2026-12-25',
+        status: 'Completed',
+        project: projectId,
+        team: teamId,
+      },
+    });
+    assert.equal(completedTaskRes.status, 201);
+    const doneTaskId = completedTaskRes.data.id;
+
+    // Verify Project progress reflects 1/2 completed (50%)
+    const projectDetailsRes = await request(`/api/projects/${projectId}`, {
+      cookie: mayaCookie,
+    });
+    assert.equal(projectDetailsRes.status, 200);
+    assert.equal(projectDetailsRes.data.taskStats.total, 2);
+    assert.equal(projectDetailsRes.data.taskStats.completed, 1);
+    assert.equal(projectDetailsRes.data.taskStats.progressPercent, 50);
+
+    // Filtered + paginated task query
+    const filteredTasksRes = await request(
+      `/api/tasks?paginated=true&page=1&limit=5&search=Review&status=In%20Review&priority=High&project=${projectId}&overdue=true`,
+      { cookie: mayaCookie }
+    );
+    assert.equal(filteredTasksRes.status, 200);
+    assert.equal(filteredTasksRes.data.total, 1);
+    assert.equal(filteredTasksRes.data.tasks[0].id, reviewTaskId);
+
+    // 4. Role-based Dashboard Summary API across Admin, Manager, Employee
+    const [adminDash, mgrDash, empDash] = await Promise.all([
+      request('/api/dashboard/summary', { cookie: adminCookie }),
+      request('/api/dashboard/summary', { cookie: managerCookie }),
+      request('/api/dashboard/summary', { cookie: mayaCookie }),
+    ]);
+
+    assert.equal(adminDash.status, 200);
+    assert.ok(adminDash.data.userStats.totalUsers >= 5);
+    assert.ok(adminDash.data.teamStats.totalTeams >= 1);
+    assert.ok(adminDash.data.projectStats.activeProjects >= 1);
+    assert.ok(adminDash.data.taskStats.overdueTasks >= 1);
+    assert.ok(adminDash.data.taskStats.byStatus['In Review'] >= 1);
+
+    assert.equal(mgrDash.status, 200);
+    assert.ok(mgrDash.data.userStats.totalUsers >= 1);
+    const trackedProj = mgrDash.data.projectStats.projectsProgress.find(
+      (p) => p.id === projectId
+    );
+    assert.ok(trackedProj);
+    assert.equal(trackedProj.progressPercent, 50);
+
+    assert.equal(empDash.status, 200);
+    assert.equal(empDash.data.userStats, null);
+    assert.ok(empDash.data.taskStats.assignedTasks >= 2);
+    assert.ok(empDash.data.taskStats.overdueTasks >= 1);
+
+    // 5. Delete Project cleans up task.project ref, Delete Team enforces Admin only (403 for Manager)
+    const mgrDelTeam = await request(`/api/teams/${teamId}`, {
+      method: 'DELETE',
+      cookie: managerCookie,
+    });
+    assert.equal(mgrDelTeam.status, 403);
+
+    const delProjectRes = await request(`/api/projects/${projectId}`, {
+      method: 'DELETE',
+      cookie: managerCookie,
+    });
+    assert.equal(delProjectRes.status, 200);
+
+    const detachedTaskRes = await request(`/api/tasks/${reviewTaskId}`, {
+      cookie: managerCookie,
+    });
+    assert.equal(detachedTaskRes.status, 200);
+    assert.equal(detachedTaskRes.data.project, null);
+
+    const adminDelTeam = await request(`/api/teams/${teamId}`, {
+      method: 'DELETE',
+      cookie: adminCookie,
+    });
+    assert.equal(adminDelTeam.status, 200);
+    assert.equal((await request(`/api/teams/${teamId}`, { cookie: adminCookie })).status, 404);
+
+    // Cleanup created tasks
+    await request(`/api/tasks/${reviewTaskId}`, { method: 'DELETE', cookie: adminCookie });
+    await request(`/api/tasks/${doneTaskId}`, { method: 'DELETE', cookie: adminCookie });
+  });
 });

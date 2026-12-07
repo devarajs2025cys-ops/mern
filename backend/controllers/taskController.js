@@ -61,6 +61,84 @@ function isTaskPermittedForUser(task, user) {
   return false;
 }
 
+async function validateTaskTeamAndProjectRefs({ teamId, projectId, user }) {
+  const role = normalizeUserRole(user?.role);
+  let validTeamId = null;
+  let validProjectId = null;
+
+  if (teamId) {
+    if (!mongoose.isValidObjectId(teamId)) {
+      return { error: { status: 400, message: 'Invalid team identifier.' } };
+    }
+    const teamDoc = await Team.findById(teamId)
+      .select('createdBy lead members')
+      .lean();
+    if (!teamDoc) {
+      return { error: { status: 404, message: 'Referenced team not found.' } };
+    }
+    if (role === 'Manager') {
+      const canAccessTeam =
+        sameId(teamDoc.createdBy, user?._id) ||
+        sameId(teamDoc.lead, user?._id) ||
+        (Array.isArray(teamDoc.members) &&
+          teamDoc.members.some((m) => sameId(m, user?._id)));
+      if (!canAccessTeam) {
+        return {
+          error: {
+            status: 403,
+            message: 'Forbidden: you do not have access to the referenced team.',
+          },
+        };
+      }
+    }
+    validTeamId = teamDoc._id;
+  }
+
+  if (projectId) {
+    if (!mongoose.isValidObjectId(projectId)) {
+      return { error: { status: 400, message: 'Invalid project identifier.' } };
+    }
+    const projectDoc = await Project.findById(projectId)
+      .select('createdBy managerId team members')
+      .lean();
+    if (!projectDoc) {
+      return { error: { status: 404, message: 'Referenced project not found.' } };
+    }
+    if (role === 'Manager') {
+      let isTeamMember = false;
+      if (projectDoc.team) {
+        const pt = await Team.findById(projectDoc.team)
+          .select('lead members createdBy')
+          .lean();
+        isTeamMember = Boolean(
+          pt &&
+            (sameId(pt.createdBy, user?._id) ||
+              sameId(pt.lead, user?._id) ||
+              (Array.isArray(pt.members) &&
+                pt.members.some((m) => sameId(m, user?._id))))
+        );
+      }
+      const canAccessProject =
+        sameId(projectDoc.createdBy, user?._id) ||
+        sameId(projectDoc.managerId, user?._id) ||
+        (Array.isArray(projectDoc.members) &&
+          projectDoc.members.some((m) => sameId(m, user?._id))) ||
+        isTeamMember;
+      if (!canAccessProject) {
+        return {
+          error: {
+            status: 403,
+            message: 'Forbidden: you do not have access to the referenced project.',
+          },
+        };
+      }
+    }
+    validProjectId = projectDoc._id;
+  }
+
+  return { validTeamId, validProjectId };
+}
+
 async function resolveAssignedUser({ assignedTo, assignedEmployee }) {
   if (assignedTo && mongoose.isValidObjectId(assignedTo)) {
     const matched = await User.findById(assignedTo).select('fullName');
@@ -223,12 +301,12 @@ function formatTask(doc) {
 export async function getTasks(req, res, next) {
   try {
     const role = normalizeUserRole(req.user?.role);
-    let filter;
+    let baseFilter;
 
     if (role === 'Admin') {
-      filter = {};
+      baseFilter = {};
     } else if (role === 'Manager') {
-      filter = {
+      baseFilter = {
         $or: [
           ...buildAssigneeFilters(req.user),
           { createdBy: req.user._id },
@@ -236,14 +314,93 @@ export async function getTasks(req, res, next) {
         ],
       };
     } else if (role === 'Employee') {
-      filter = { $or: buildAssigneeFilters(req.user) };
+      baseFilter = { $or: buildAssigneeFilters(req.user) };
     } else {
       res.status(403);
       return next(new Error('Forbidden: unrecognized account role.'));
     }
 
-    const tasks = await Task.find(filter).sort({ createdAt: -1 });
-    return res.status(200).json(tasks.map(formatTask));
+    const conditions = [];
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), 'i');
+      conditions.push({
+        $or: [
+          { title: regex },
+          { description: regex },
+          { assignedEmployee: regex },
+        ],
+      });
+    }
+
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    if (status && status.toLowerCase() !== 'all') {
+      conditions.push({ status });
+    }
+
+    const priority = typeof req.query.priority === 'string' ? req.query.priority.trim() : '';
+    if (priority && priority.toLowerCase() !== 'all') {
+      conditions.push({ priority });
+    }
+
+    const project = typeof req.query.project === 'string' ? req.query.project.trim() : '';
+    if (project && project.toLowerCase() !== 'all') {
+      if (project === 'unassigned' || project === 'none') {
+        conditions.push({ project: null });
+      } else if (mongoose.isValidObjectId(project)) {
+        conditions.push({ project });
+      }
+    }
+
+    const team = typeof req.query.team === 'string' ? req.query.team.trim() : '';
+    if (team && team.toLowerCase() !== 'all' && mongoose.isValidObjectId(team)) {
+      conditions.push({ team });
+    }
+
+    const assignedTo =
+      typeof req.query.assignedTo === 'string' ? req.query.assignedTo.trim() : '';
+    if (assignedTo && mongoose.isValidObjectId(assignedTo)) {
+      conditions.push({ assignedTo });
+    }
+
+    if (req.query.overdue === 'true') {
+      const today = new Date().toISOString().slice(0, 10);
+      conditions.push({
+        completed: false,
+        status: { $ne: 'Completed' },
+        dueDate: { $ne: '', $lt: today },
+      });
+    }
+
+    const finalFilter =
+      conditions.length > 0 ? { $and: [baseFilter, ...conditions] } : baseFilter;
+
+    const isPaginated =
+      req.query.page !== undefined ||
+      req.query.limit !== undefined ||
+      req.query.paginated === 'true';
+
+    if (!isPaginated) {
+      const tasks = await Task.find(finalFilter).sort({ createdAt: -1 });
+      return res.status(200).json(tasks.map(formatTask));
+    }
+
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+    const skip = (page - 1) * limit;
+
+    const [total, tasks] = await Promise.all([
+      Task.countDocuments(finalFilter),
+      Task.find(finalFilter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+    ]);
+
+    return res.status(200).json({
+      tasks: tasks.map(formatTask),
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
   } catch (err) {
     return next(err);
   }
@@ -301,8 +458,24 @@ export async function createTask(req, res, next) {
           ? managerId
           : null;
 
-    const validTeamId = team && mongoose.isValidObjectId(team) ? team : null;
-    const validProjectId = project && mongoose.isValidObjectId(project) ? project : null;
+  const resolvedTeamId =
+      team !== undefined && team !== null && String(team).trim() !== ''
+        ? String(team).trim()
+        : null;
+  const resolvedProjectId =
+      project !== undefined && project !== null && String(project).trim() !== ''
+        ? String(project).trim()
+        : null;
+
+    const refValidation = await validateTaskTeamAndProjectRefs({
+      teamId: resolvedTeamId,
+      projectId: resolvedProjectId,
+      user: req.user,
+    });
+    if (refValidation.error) {
+      res.status(refValidation.error.status);
+      return next(new Error(refValidation.error.message));
+    }
 
     const task = await Task.create({
       title,
@@ -311,8 +484,8 @@ export async function createTask(req, res, next) {
       assignedTo: resolvedAssignment?.assignedTo ?? null,
       managerId: resolvedManagerId,
       createdBy: req.user._id,
-      team: validTeamId,
-      project: validProjectId,
+      team: refValidation.validTeamId,
+      project: refValidation.validProjectId,
       priority,
       dueDate,
       status,
@@ -397,7 +570,9 @@ export async function updateTask(req, res, next) {
         (title !== undefined && String(title).trim() !== task.title) ||
         (description !== undefined && String(description).trim() !== task.description) ||
         (priority !== undefined && priority !== task.priority) ||
-        (dueDate !== undefined && dueDate !== task.dueDate);
+        (dueDate !== undefined && dueDate !== task.dueDate) ||
+        (team !== undefined && String(team || '') !== String(task.team || '')) ||
+        (project !== undefined && String(project || '') !== String(task.project || ''));
 
       if (triesReassignName || triesReassignId || triesChangeManager || triesChangeMeta) {
         res.status(403);
@@ -427,11 +602,34 @@ export async function updateTask(req, res, next) {
         task.managerId =
           managerId && mongoose.isValidObjectId(managerId) ? managerId : null;
       }
-      if (team !== undefined) {
-        task.team = team && mongoose.isValidObjectId(team) ? team : null;
-      }
-      if (project !== undefined) {
-        task.project = project && mongoose.isValidObjectId(project) ? project : null;
+      if (team !== undefined || project !== undefined) {
+        const nextTeamId =
+          team !== undefined
+            ? team && String(team).trim() !== ''
+              ? String(team).trim()
+              : null
+            : undefined;
+        const nextProjectId =
+          project !== undefined
+            ? project && String(project).trim() !== ''
+              ? String(project).trim()
+              : null
+            : undefined;
+        const refValidation = await validateTaskTeamAndProjectRefs({
+          teamId: nextTeamId,
+          projectId: nextProjectId,
+          user: req.user,
+        });
+        if (refValidation.error) {
+          res.status(refValidation.error.status);
+          return next(new Error(refValidation.error.message));
+        }
+        if (team !== undefined) {
+          task.team = refValidation.validTeamId;
+        }
+        if (project !== undefined) {
+          task.project = refValidation.validProjectId;
+        }
       }
     }
     if (priority !== undefined) task.priority = priority;

@@ -35,5 +35,20 @@ const teamSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+teamSchema.pre('save', function deduplicateMembers() {
+  if (!Array.isArray(this.members)) return;
+  const seen = new Set();
+  const deduped = [];
+  for (const id of this.members) {
+    if (!id) continue;
+    const key = String(id);
+    if (!seen.has(key)) {
+      seen.add(key);
+      deduped.push(id);
+    }
+  }
+  this.members = deduped;
+});
+
 const Team = mongoose.model('Team', teamSchema);
 export default Team;

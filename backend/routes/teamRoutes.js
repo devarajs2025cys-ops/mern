@@ -2,6 +2,8 @@ import express from 'express';
 import {
   addTeamMember,
   createTeam,
+  deleteTeam,
+  getTeamById,
   getTeams,
   removeTeamMember,
   updateTeam,
@@ -14,8 +16,10 @@ const teamRouter = express.Router();
 teamRouter.use(protect);
 
 teamRouter.get('/', getTeams);
+teamRouter.get('/:id', getTeamById);
 teamRouter.post('/', authorizeRoles('Admin', 'Manager'), createTeam);
 teamRouter.put('/:id', authorizeRoles('Admin', 'Manager'), updateTeam);
+teamRouter.delete('/:id', authorizeRoles('Admin'), deleteTeam);
 teamRouter.post('/:id/members', authorizeRoles('Admin', 'Manager'), addTeamMember);
 teamRouter.delete(
   '/:id/members/:userId',

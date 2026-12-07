@@ -1,17 +1,28 @@
-import { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
-import { Eye, Pencil, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Pencil,
+  RotateCcw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import CreateTaskForm from '@/components/CreateTaskForm';
 import FileUpload from '@/components/FileUpload';
 import TaskDetailsModal from '@/components/TaskDetailsModal';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useAuth } from '@/hooks/useAuth';
 import { useSocket } from '@/hooks/useSocket';
 import {
   deleteTask,
   extractApiError,
   fetchEmployees,
+  fetchProjects,
   fetchTasks,
+  fetchTeams,
   fetchUsers,
   updateTaskProgress,
 } from '@/lib/api';
@@ -19,18 +30,38 @@ import {
   EMPLOYEES,
   PRIORITY_VARIANTS,
   STATUS_VARIANTS,
+  TASK_STATUSES,
   getTaskProgressOptions,
 } from '@/lib/taskSchema';
+
+const PAGE_LIMIT = 8;
 
 export default function TasksPage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
   const { subscribe } = useSocket();
-  const [dataState, setDataState] = useState({
+  const [metaState, setMetaState] = useState({
     ownerKey: '',
-    tasks: [],
     assigneeUsers: [],
+    teams: [],
+    projects: [],
+  });
+  const [listState, setListState] = useState({
+    tasks: [],
+    total: 0,
+    page: 1,
+    totalPages: 1,
+    loading: true,
     error: '',
   });
+  const [searchInput, setSearchInput] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [priorityFilter, setPriorityFilter] = useState('all');
+  const [projectFilter, setProjectFilter] = useState('all');
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [refreshTick, setRefreshTick] = useState(0);
+
   const [lastSubmitted, setLastSubmitted] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
   const [detailsTask, setDetailsTask] = useState(null);
@@ -42,137 +73,186 @@ export default function TasksPage() {
   const isManager = role === 'Manager';
   const canCreateOrEdit = isAdmin || isManager;
 
-  const isSynced = Boolean(activeOwnerKey) && dataState.ownerKey === activeOwnerKey;
-  const tasks = isSynced ? dataState.tasks : [];
-  const assigneeUsers = isSynced ? dataState.assigneeUsers : [];
+  const isSynced = Boolean(activeOwnerKey) && metaState.ownerKey === activeOwnerKey;
+  const assigneeUsers = isSynced ? metaState.assigneeUsers : [];
+  const teams = isSynced ? metaState.teams : [];
+  const projects = isSynced ? metaState.projects : [];
   const employees =
     assigneeUsers.length > 0
       ? assigneeUsers.map((u) => u.fullName)
       : EMPLOYEES;
-  const loadError = isSynced ? dataState.error : '';
-  const loading = Boolean(authLoading || (isAuthenticated && !isSynced));
+
+  const projectNameMap = new Map(projects.map((p) => [p.id, p.name]));
+  const teamNameMap = new Map(teams.map((t) => [t.id, t.name]));
+
+  const reloadTasks = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const normalized = searchInput.trim();
+      setAppliedSearch((prev) => {
+        if (prev !== normalized) setPage(1);
+        return normalized;
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   useEffect(() => {
     if (authLoading || !isAuthenticated || !activeOwnerKey) return;
 
     let active = true;
     Promise.all([
-      fetchTasks(),
       isAdmin
         ? fetchUsers()
         : isManager
           ? fetchEmployees()
           : Promise.resolve([]),
+      fetchTeams().catch(() => []),
+      fetchProjects().catch(() => []),
     ])
-      .then(([tasksData, usersData]) => {
+      .then(([usersData, teamsData, projectsData]) => {
         if (!active) return;
-        setDataState({
+        setMetaState({
           ownerKey: activeOwnerKey,
-          tasks: Array.isArray(tasksData) ? tasksData : [],
           assigneeUsers: Array.isArray(usersData) ? usersData : [],
-          error: '',
+          teams: Array.isArray(teamsData) ? teamsData : [],
+          projects: Array.isArray(projectsData) ? projectsData : [],
         });
       })
-      .catch((err) => {
+      .catch(() => {
         if (!active) return;
-        setDataState({
+        setMetaState({
           ownerKey: activeOwnerKey,
-          tasks: [],
           assigneeUsers: [],
-          error: extractApiError(err, 'Unable to load saved tasks from MongoDB.'),
+          teams: [],
+          projects: [],
         });
       });
+
     return () => {
       active = false;
     };
   }, [activeOwnerKey, authLoading, isAuthenticated, isAdmin, isManager]);
 
   useEffect(() => {
-    if (!activeOwnerKey) return undefined;
+    if (authLoading || !isAuthenticated || !activeOwnerKey) return;
 
-    const onCreated = (incoming) => {
-      if (!incoming?.id) return;
-      setDataState((prev) => {
-        if (prev.ownerKey !== activeOwnerKey) return prev;
-        if (prev.tasks.some((t) => (t.id || t._id) === incoming.id)) return prev;
-        return { ...prev, tasks: [incoming, ...prev.tasks] };
-      });
+    let active = true;
+    const params = {
+      paginated: true,
+      page,
+      limit: PAGE_LIMIT,
+      ...(appliedSearch ? { search: appliedSearch } : {}),
+      ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+      ...(priorityFilter !== 'all' ? { priority: priorityFilter } : {}),
+      ...(projectFilter !== 'all' ? { project: projectFilter } : {}),
+      ...(overdueOnly ? { overdue: true } : {}),
     };
+
+    fetchTasks(params)
+      .then((res) => {
+        if (!active) return;
+        const tasksList = Array.isArray(res) ? res : res?.tasks || [];
+        setListState({
+          tasks: tasksList,
+          total: Array.isArray(res) ? res.length : Number(res?.total || 0),
+          page: Array.isArray(res) ? 1 : Number(res?.page || page),
+          totalPages: Array.isArray(res) ? 1 : Number(res?.totalPages || 1),
+          loading: false,
+          error: '',
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setListState((prev) => ({
+          ...prev,
+          loading: false,
+          error: extractApiError(err, 'Unable to load saved tasks from MongoDB.'),
+        }));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    activeOwnerKey,
+    authLoading,
+    isAuthenticated,
+    appliedSearch,
+    statusFilter,
+    priorityFilter,
+    projectFilter,
+    overdueOnly,
+    page,
+    refreshTick,
+  ]);
+
+  useEffect(() => {
+    if (!activeOwnerKey) return undefined;
 
     const onUpdated = (incoming) => {
       const incomingId = incoming?.id || incoming?._id;
       if (!incomingId) return;
-      setDataState((prev) => {
-        if (prev.ownerKey !== activeOwnerKey) return prev;
-        const exists = prev.tasks.some((t) => (t.id || t._id) === incomingId);
-        return {
-          ...prev,
-          tasks: exists
-            ? prev.tasks.map((t) => ((t.id || t._id) === incomingId ? incoming : t))
-            : [incoming, ...prev.tasks],
-        };
-      });
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === incomingId ? incoming : prev
       );
+      reloadTasks();
     };
 
     const onDeleted = (payload) => {
       const deletedId = payload?.id;
       if (!deletedId) return;
-      setDataState((prev) => {
-        if (prev.ownerKey !== activeOwnerKey) return prev;
-        return {
-          ...prev,
-          tasks: prev.tasks.filter((t) => (t.id || t._id) !== deletedId),
-        };
-      });
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === deletedId ? null : prev
       );
+      reloadTasks();
     };
 
     const unsubs = [
-      subscribe('task:created', onCreated),
+      subscribe('task:created', reloadTasks),
       subscribe('task:updated', onUpdated),
       subscribe('task:deleted', onDeleted),
+      subscribe('project:created', () => reloadTasks()),
+      subscribe('project:updated', () => reloadTasks()),
     ];
     return () => unsubs.forEach((off) => off());
-  }, [activeOwnerKey, subscribe]);
-
-  if (!authLoading && !isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
-
-  const updateTasksList = (updater) => {
-    setDataState((prev) => {
-      if (prev.ownerKey !== activeOwnerKey) return prev;
-      return { ...prev, error: '', tasks: updater(prev.tasks) };
-    });
-  };
+  }, [activeOwnerKey, subscribe, reloadTasks]);
 
   const handleTaskCreated = (savedTask) => {
-    updateTasksList((prev) => [savedTask, ...prev]);
     setLastSubmitted(savedTask);
+    setPage(1);
+    reloadTasks();
   };
 
   const handleTaskUpdated = (updatedTask) => {
     const updatedId = updatedTask.id || updatedTask._id;
-    updateTasksList((prev) =>
-      prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
-    );
+    setListState((prev) => ({
+      ...prev,
+      error: '',
+      tasks: prev.tasks.map((item) =>
+        (item.id || item._id) === updatedId ? updatedTask : item
+      ),
+    }));
     setDetailsTask((prev) =>
       prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
     );
     setEditingTask(null);
     setLastSubmitted(updatedTask);
+    reloadTasks();
   };
 
   const handleReportUpdated = (updatedTask) => {
     const updatedId = updatedTask.id || updatedTask._id;
-    updateTasksList((prev) =>
-      prev.map((item) => ((item.id || item._id) === updatedId ? updatedTask : item))
-    );
+    setListState((prev) => ({
+      ...prev,
+      error: '',
+      tasks: prev.tasks.map((item) =>
+        (item.id || item._id) === updatedId ? updatedTask : item
+      ),
+    }));
     setDetailsTask((prev) =>
       prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
     );
@@ -188,10 +268,10 @@ export default function TasksPage() {
     try {
       const updated = await updateTaskProgress(taskId, nextStatus);
       handleReportUpdated(updated);
+      reloadTasks();
     } catch (err) {
-      setDataState((prev) => ({
+      setListState((prev) => ({
         ...prev,
-        ownerKey: activeOwnerKey,
         error: extractApiError(err, 'Could not update task progress.'),
       }));
     } finally {
@@ -208,17 +288,20 @@ export default function TasksPage() {
     setBusyId(taskId);
     try {
       await deleteTask(taskId);
-      updateTasksList((prev) => prev.filter((item) => (item.id || item._id) !== taskId));
       if ((editingTask?.id || editingTask?._id) === taskId) {
         setEditingTask(null);
       }
       if ((detailsTask?.id || detailsTask?._id) === taskId) {
         setDetailsTask(null);
       }
+      if (listState.tasks.length === 1 && page > 1) {
+        setPage((p) => p - 1);
+      } else {
+        reloadTasks();
+      }
     } catch (err) {
-      setDataState((prev) => ({
+      setListState((prev) => ({
         ...prev,
-        ownerKey: activeOwnerKey,
         error: extractApiError(err, 'Could not delete task.'),
       }));
     } finally {
@@ -226,9 +309,26 @@ export default function TasksPage() {
     }
   };
 
+  const hasActiveFilters =
+    Boolean(appliedSearch) ||
+    statusFilter !== 'all' ||
+    priorityFilter !== 'all' ||
+    projectFilter !== 'all' ||
+    overdueOnly;
+
+  const resetFilters = () => {
+    setSearchInput('');
+    setAppliedSearch('');
+    setStatusFilter('all');
+    setPriorityFilter('all');
+    setProjectFilter('all');
+    setOverdueOnly(false);
+    setPage(1);
+  };
+
   return (
     <main className="min-h-[calc(100svh-140px)] bg-zinc-50 px-4 py-10 sm:px-6">
-      <div className="mx-auto max-w-xl space-y-6">
+      <div className="mx-auto max-w-4xl space-y-6">
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Tasks</h1>
@@ -236,8 +336,8 @@ export default function TasksPage() {
           </div>
           <p className="mt-1 text-sm text-zinc-600">
             {canCreateOrEdit
-              ? 'Create, assign, and manage tasks persisted in MongoDB.'
-              : 'Update your task progress and attach completion reports below.'}
+              ? 'Create, filter, assign, and manage tasks across your projects and teams.'
+              : 'Filter and update progress on your assigned tasks below.'}
           </p>
         </div>
 
@@ -250,29 +350,145 @@ export default function TasksPage() {
             lastSubmitted={lastSubmitted && isSynced ? lastSubmitted : null}
             employees={employees}
             assigneeUsers={assigneeUsers}
+            teams={teams}
+            projects={projects}
           />
         )}
 
-        {loadError && (
+        <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-48 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search title, description, assignee..."
+                aria-label="Search tasks"
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by status"
+              className="h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-700 outline-none focus:border-zinc-900"
+            >
+              <option value="all">All Statuses</option>
+              {TASK_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={priorityFilter}
+              onChange={(e) => {
+                setPriorityFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by priority"
+              className="h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-700 outline-none focus:border-zinc-900"
+            >
+              <option value="all">All Priorities</option>
+              <option value="Low">Low</option>
+              <option value="Medium">Medium</option>
+              <option value="High">High</option>
+            </select>
+
+            {projects.length > 0 && (
+              <select
+                value={projectFilter}
+                onChange={(e) => {
+                  setProjectFilter(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Filter by project"
+                className="h-9 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs text-zinc-700 outline-none focus:border-zinc-900"
+              >
+                <option value="all">All Projects</option>
+                <option value="unassigned">Unassigned to Project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 text-xs font-medium text-zinc-700">
+              <input
+                type="checkbox"
+                checked={overdueOnly}
+                onChange={(e) => {
+                  setOverdueOnly(e.target.checked);
+                  setPage(1);
+                }}
+                className="h-3.5 w-3.5 accent-zinc-900"
+              />
+              Overdue
+            </label>
+
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={resetFilters}
+                className="h-9 gap-1 px-2 text-xs text-zinc-600"
+              >
+                <RotateCcw className="size-3.5" />
+                Reset
+              </Button>
+            )}
+          </div>
+        </section>
+
+        {listState.error && (
           <p role="alert" className="text-xs font-medium text-rose-600">
-            {loadError}
+            {listState.error}
           </p>
         )}
 
-        {!loading && tasks.length === 0 && !loadError && (
-          <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-sm text-zinc-500 shadow-xs">
-            No tasks assigned to your account yet.
+        {listState.loading && (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-24 animate-pulse rounded-xl bg-zinc-200/70" />
+            ))}
           </div>
         )}
 
-        {!loading && tasks.length > 0 && (
+        {!listState.loading && listState.tasks.length === 0 && !listState.error && (
+          <div className="rounded-xl border border-zinc-200 bg-white p-6 text-center text-sm text-zinc-500 shadow-xs">
+            {hasActiveFilters
+              ? 'No tasks match your current filters.'
+              : 'No tasks assigned to your account yet.'}
+          </div>
+        )}
+
+        {!listState.loading && listState.tasks.length > 0 && (
           <section className="space-y-3" aria-label="Saved tasks">
-            <h2 className="text-sm font-semibold text-zinc-700">
-              {isAdmin ? 'All Tasks' : 'Your Assigned Tasks'} ({tasks.length})
-            </h2>
-            {tasks.map((task) => {
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-zinc-700">
+                {isAdmin ? 'All Tasks' : 'Your Assigned Tasks'} ({listState.total})
+              </h2>
+              <span className="text-xs text-zinc-500">
+                Page {listState.page} of {listState.totalPages}
+              </span>
+            </div>
+
+            {listState.tasks.map((task) => {
               const taskId = task.id || task._id;
               const progressOptions = getTaskProgressOptions(task.status);
+              const projectLabel = task.project
+                ? projectNameMap.get(String(task.project))
+                : '';
+              const teamLabel = task.team ? teamNameMap.get(String(task.team)) : '';
+
               return (
                 <div
                   key={taskId}
@@ -280,7 +496,21 @@ export default function TasksPage() {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-semibold text-zinc-900">{task.title}</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold text-zinc-900">
+                          {task.title}
+                        </h3>
+                        {projectLabel && (
+                          <Badge variant="outline" className="text-[10px]">
+                            {projectLabel}
+                          </Badge>
+                        )}
+                        {teamLabel && (
+                          <Badge variant="secondary" className="text-[10px]">
+                            {teamLabel}
+                          </Badge>
+                        )}
+                      </div>
                       <p className="mt-1 text-xs text-zinc-600">{task.description}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -350,6 +580,41 @@ export default function TasksPage() {
                 </div>
               );
             })}
+
+            {listState.totalPages > 1 && (
+              <div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-500">
+                <span>
+                  Page {listState.page} of {listState.totalPages} ({listState.total}{' '}
+                  matching tasks)
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={listState.page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="h-8 gap-1 px-2.5 text-xs"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Prev
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={listState.page >= listState.totalPages}
+                    onClick={() =>
+                      setPage((p) => Math.min(listState.totalPages, p + 1))
+                    }
+                    className="h-8 gap-1 px-2.5 text-xs"
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </section>
         )}
       </div>

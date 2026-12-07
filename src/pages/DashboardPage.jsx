@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
   Circle,
+  Clock,
   Eye,
   FileText,
+  FolderKanban,
   Pencil,
   Plus,
   RefreshCw,
@@ -33,28 +35,44 @@ import {
   createUser,
   deleteTask,
   extractApiError,
+  fetchDashboardSummary,
   fetchEmployees,
+  fetchProjects,
   fetchTasks,
+  fetchTeams,
   fetchUsers,
   toggleTaskStatus,
   updateTaskProgress,
   updateUserStatus,
 } from '@/lib/api';
-import { EMPLOYEES, getTaskProgressOptions } from '@/lib/taskSchema';
+import {
+  EMPLOYEES,
+  PROJECT_STATUS_VARIANTS,
+  STATUS_VARIANTS,
+  TASK_STATUSES,
+  getTaskProgressOptions,
+} from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
 async function fetchDashboardPayload(role) {
-  const [tasksData, directoryData] = await Promise.all([
-    fetchTasks(),
-    role === 'Admin'
-      ? fetchUsers()
-      : role === 'Manager'
-        ? fetchEmployees()
-        : Promise.resolve([]),
-  ]);
+  const [summaryData, tasksData, directoryData, teamsData, projectsData] =
+    await Promise.all([
+      fetchDashboardSummary().catch(() => null),
+      fetchTasks(),
+      role === 'Admin'
+        ? fetchUsers()
+        : role === 'Manager'
+          ? fetchEmployees()
+          : Promise.resolve([]),
+      fetchTeams().catch(() => []),
+      fetchProjects().catch(() => []),
+    ]);
   return {
+    summary: summaryData,
     tasks: Array.isArray(tasksData) ? tasksData : [],
     users: Array.isArray(directoryData) ? directoryData : [],
+    teams: Array.isArray(teamsData) ? teamsData : [],
+    projects: Array.isArray(projectsData) ? projectsData : [],
   };
 }
 
@@ -63,8 +81,11 @@ export default function DashboardPage() {
   const { subscribe } = useSocket();
   const [dataState, setDataState] = useState({
     ownerKey: '',
+    summary: null,
     tasks: [],
     users: [],
+    teams: [],
+    projects: [],
     error: '',
   });
   const [busyId, setBusyId] = useState(null);
@@ -86,10 +107,25 @@ export default function DashboardPage() {
   const canCreateOrEdit = isAdmin || isManager;
 
   const isSynced = Boolean(activeOwnerKey) && dataState.ownerKey === activeOwnerKey;
+  const summary = isSynced ? dataState.summary : null;
   const tasks = isSynced ? dataState.tasks : [];
   const users = isSynced ? dataState.users : [];
+  const teams = isSynced ? dataState.teams : [];
+  const projects = isSynced ? dataState.projects : [];
   const error = isSynced ? dataState.error : '';
   const loading = Boolean(authLoading || (isAuthenticated && !isSynced));
+
+  const refreshSummaryOnly = useCallback(async () => {
+    if (!isAuthenticated || !activeOwnerKey) return;
+    try {
+      const summaryData = await fetchDashboardSummary();
+      setDataState((prev) =>
+        prev.ownerKey === activeOwnerKey ? { ...prev, summary: summaryData } : prev
+      );
+    } catch {
+      // Keep existing metrics if silent summary refresh fails
+    }
+  }, [activeOwnerKey, isAuthenticated]);
 
   const loadDashboardData = useCallback(async () => {
     if (!isAuthenticated || !activeOwnerKey) return;
@@ -97,15 +133,21 @@ export default function DashboardPage() {
       const data = await fetchDashboardPayload(role);
       setDataState({
         ownerKey: activeOwnerKey,
+        summary: data.summary,
         tasks: data.tasks,
         users: data.users,
+        teams: data.teams,
+        projects: data.projects,
         error: '',
       });
     } catch (err) {
       setDataState((prev) => ({
         ownerKey: activeOwnerKey,
+        summary: prev.ownerKey === activeOwnerKey ? prev.summary : null,
         tasks: prev.ownerKey === activeOwnerKey ? prev.tasks : [],
         users: prev.ownerKey === activeOwnerKey ? prev.users : [],
+        teams: prev.ownerKey === activeOwnerKey ? prev.teams : [],
+        projects: prev.ownerKey === activeOwnerKey ? prev.projects : [],
         error: extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.'),
       }));
     }
@@ -120,8 +162,11 @@ export default function DashboardPage() {
         if (!active) return;
         setDataState({
           ownerKey: activeOwnerKey,
+          summary: data.summary,
           tasks: data.tasks,
           users: data.users,
+          teams: data.teams,
+          projects: data.projects,
           error: '',
         });
       })
@@ -129,8 +174,11 @@ export default function DashboardPage() {
         if (!active) return;
         setDataState({
           ownerKey: activeOwnerKey,
+          summary: null,
           tasks: [],
           users: [],
+          teams: [],
+          projects: [],
           error: extractApiError(err, 'Failed to fetch dashboard data from MongoDB API.'),
         });
       });
@@ -149,6 +197,7 @@ export default function DashboardPage() {
         if (prev.tasks.some((t) => (t.id || t._id) === incoming.id)) return prev;
         return { ...prev, tasks: [incoming, ...prev.tasks] };
       });
+      void refreshSummaryOnly();
     };
 
     const handleTaskUpdated = (incoming) => {
@@ -167,6 +216,7 @@ export default function DashboardPage() {
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === incomingId ? incoming : prev
       );
+      void refreshSummaryOnly();
     };
 
     const handleTaskDeleted = (payload) => {
@@ -182,9 +232,11 @@ export default function DashboardPage() {
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === deletedId ? null : prev
       );
+      void refreshSummaryOnly();
     };
 
     const handleUserUpsert = (incoming) => {
+      void refreshSummaryOnly();
       if (!incoming?.id || role !== 'Admin') return;
       setDataState((prev) => {
         if (prev.ownerKey !== activeOwnerKey) return prev;
@@ -204,13 +256,17 @@ export default function DashboardPage() {
       subscribe('task:deleted', handleTaskDeleted),
       subscribe('user:created', handleUserUpsert),
       subscribe('user:updated', handleUserUpsert),
+      subscribe('user:status_changed', handleUserUpsert),
+      subscribe('user:deleted', () => void refreshSummaryOnly()),
+      subscribe('team:created', () => void refreshSummaryOnly()),
+      subscribe('team:updated', () => void refreshSummaryOnly()),
+      subscribe('team:deleted', () => void refreshSummaryOnly()),
+      subscribe('project:created', () => void refreshSummaryOnly()),
+      subscribe('project:updated', () => void refreshSummaryOnly()),
+      subscribe('project:deleted', () => void refreshSummaryOnly()),
     ];
     return () => unsubs.forEach((off) => off());
-  }, [activeOwnerKey, role, subscribe]);
-
-  if (!authLoading && !isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
+  }, [activeOwnerKey, role, subscribe, refreshSummaryOnly]);
 
   const updateTasksList = (updater) => {
     setDataState((prev) => {
@@ -238,6 +294,7 @@ export default function DashboardPage() {
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === taskId ? updated : prev
       );
+      void refreshSummaryOnly();
     } catch (err) {
       setDashboardError(extractApiError(err, 'Could not update task status.'));
     } finally {
@@ -257,6 +314,7 @@ export default function DashboardPage() {
       setDetailsTask((prev) =>
         prev && (prev.id || prev._id) === taskId ? updated : prev
       );
+      void refreshSummaryOnly();
     } catch (err) {
       setDashboardError(extractApiError(err, 'Could not update task progress.'));
     } finally {
@@ -275,6 +333,7 @@ export default function DashboardPage() {
       setEditingTask((prev) =>
         prev && (prev.id || prev._id) === taskId ? null : prev
       );
+      void refreshSummaryOnly();
     } catch (err) {
       setDashboardError(extractApiError(err, 'Could not delete task.'));
     } finally {
@@ -291,6 +350,7 @@ export default function DashboardPage() {
       prev && (prev.id || prev._id) === updatedId ? updatedTask : prev
     );
     setEditingTask(null);
+    void refreshSummaryOnly();
   };
 
   const handleReportUpdated = (updatedTask) => {
@@ -352,7 +412,33 @@ export default function DashboardPage() {
       ? users.map((u) => u.fullName)
       : EMPLOYEES;
 
-  const completedCount = tasks.filter((t) => t.completed).length;
+  const today = new Date().toISOString().slice(0, 10);
+  const completedCount = summary?.taskStats?.completedTasks ?? tasks.filter((t) => t.completed).length;
+  const totalTasksCount = summary?.taskStats?.totalTasks ?? tasks.length;
+  const assignedTasksCount =
+    summary?.taskStats?.assignedTasks ??
+    tasks.filter((t) => Boolean(t.assignedTo || t.assignedEmployee)).length;
+  const overdueTasksCount =
+    summary?.taskStats?.overdueTasks ??
+    tasks.filter((t) => !t.completed && t.status !== 'Completed' && t.dueDate && t.dueDate < today).length;
+  const activeUsersCount =
+    summary?.userStats?.activeUsers ?? users.filter((u) => u.isActive !== false).length;
+  const totalUsersCount = summary?.userStats?.totalUsers ?? users.length;
+  const totalTeamsCount = summary?.teamStats?.totalTeams ?? teams.length;
+  const totalProjectsCount = summary?.projectStats?.totalProjects ?? projects.length;
+  const activeProjectsCount =
+    summary?.projectStats?.activeProjects ??
+    projects.filter((p) => p.status === 'Active').length;
+  const completedProjectsCount =
+    summary?.projectStats?.completedProjects ??
+    projects.filter((p) => p.status === 'Completed').length;
+  const projectsProgress = summary?.projectStats?.projectsProgress || [];
+  const taskStatusCounts =
+    summary?.taskStats?.byStatus ||
+    TASK_STATUSES.reduce((acc, s) => {
+      acc[s] = tasks.filter((t) => t.status === s).length;
+      return acc;
+    }, {});
 
   return (
     <main className="min-h-[calc(100svh-140px)] bg-zinc-50 px-4 py-10 sm:px-6">
@@ -424,38 +510,170 @@ export default function DashboardPage() {
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card className="border-zinc-200 bg-white py-4 shadow-xs">
             <CardHeader className="pb-1">
               <CardDescription className="text-xs font-medium text-zinc-500">
-                {isAdmin ? 'All Tasks' : 'Your Assigned Tasks'}
+                {isAdmin ? 'Total & Active Users' : isManager ? 'Managed Employees' : 'Your Access Role'}
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-zinc-900">
-                {loading ? '—' : tasks.length}
+                {loading
+                  ? '—'
+                  : summary?.userStats || canCreateOrEdit
+                    ? `${activeUsersCount} / ${totalUsersCount}`
+                    : role}
               </CardTitle>
+              <p className="text-[11px] text-zinc-500">
+                {loading
+                  ? 'Loading...'
+                  : summary?.userStats || canCreateOrEdit
+                    ? `${activeUsersCount} active accounts`
+                    : 'Authenticated via HttpOnly JWT'}
+              </p>
             </CardHeader>
           </Card>
 
           <Card className="border-zinc-200 bg-white py-4 shadow-xs">
             <CardHeader className="pb-1">
               <CardDescription className="text-xs font-medium text-zinc-500">
-                Completed
+                Teams &amp; Projects
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-zinc-900">
-                {loading ? '—' : completedCount}
+                {loading ? '—' : `${totalTeamsCount} / ${totalProjectsCount}`}
               </CardTitle>
+              <p className="text-[11px] text-zinc-500">
+                {loading
+                  ? 'Loading...'
+                  : `${activeProjectsCount} active • ${completedProjectsCount} completed projects`}
+              </p>
             </CardHeader>
           </Card>
 
           <Card className="border-zinc-200 bg-white py-4 shadow-xs">
             <CardHeader className="pb-1">
               <CardDescription className="text-xs font-medium text-zinc-500">
-                {canCreateOrEdit ? (isAdmin ? 'All Users' : 'Employees') : 'Access Role'}
+                {isAdmin ? 'Workspace Tasks' : 'Assigned Tasks'}
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-zinc-900">
-                {loading ? '—' : canCreateOrEdit ? users.length : role}
+                {loading ? '—' : totalTasksCount}
               </CardTitle>
+              <p className="text-[11px] text-zinc-500">
+                {loading
+                  ? 'Loading...'
+                  : `${assignedTasksCount} assigned • ${completedCount} completed`}
+              </p>
             </CardHeader>
+          </Card>
+
+          <Card className="border-zinc-200 bg-white py-4 shadow-xs">
+            <CardHeader className="pb-1">
+              <CardDescription className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+                <Clock className="size-3.5 text-zinc-400" aria-hidden="true" />
+                Overdue Tasks
+              </CardDescription>
+              <CardTitle
+                className={cn(
+                  'text-2xl font-bold',
+                  overdueTasksCount > 0 ? 'text-rose-600' : 'text-emerald-700'
+                )}
+              >
+                {loading ? '—' : overdueTasksCount}
+              </CardTitle>
+              <p className="text-[11px] text-zinc-500">
+                {overdueTasksCount > 0
+                  ? 'Incomplete past due date'
+                  : 'All active deadlines on track'}
+              </p>
+            </CardHeader>
+          </Card>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          <Card className="border-zinc-200 bg-white shadow-xs lg:col-span-5">
+            <CardHeader className="border-b border-zinc-100 pb-3">
+              <CardTitle className="text-sm font-semibold text-zinc-900">
+                Task Status Summary
+              </CardTitle>
+              <CardDescription className="text-xs text-zinc-500">
+                Live distribution across workflow stages
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-2 gap-2.5 pt-4 sm:grid-cols-3 lg:grid-cols-2">
+              {TASK_STATUSES.map((statusName) => (
+                <div
+                  key={statusName}
+                  className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-xs"
+                >
+                  <Badge variant={STATUS_VARIANTS[statusName] || 'outline'}>
+                    {statusName}
+                  </Badge>
+                  <span className="font-semibold text-zinc-900">
+                    {loading ? '—' : taskStatusCounts[statusName] || 0}
+                  </span>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card className="border-zinc-200 bg-white shadow-xs lg:col-span-7">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-zinc-100 pb-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
+                  <FolderKanban className="size-4 text-zinc-700" aria-hidden="true" />
+                  Project Progress
+                </CardTitle>
+                <CardDescription className="text-xs text-zinc-500">
+                  Completion tracked from assigned project tasks
+                </CardDescription>
+              </div>
+              <Link
+                to="/workspace"
+                className="text-xs font-medium text-zinc-700 underline-offset-4 hover:underline"
+              >
+                Open Workspace
+              </Link>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {loading ? (
+                <div className="space-y-2.5">
+                  {[1, 2].map((i) => (
+                    <div key={i} className="h-10 animate-pulse rounded-lg bg-zinc-100" />
+                  ))}
+                </div>
+              ) : projectsProgress.length === 0 ? (
+                <p className="py-4 text-center text-xs text-zinc-500">
+                  No projects assigned to your scope yet.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {projectsProgress.slice(0, 5).map((proj) => (
+                    <li key={proj.id} className="space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-medium text-zinc-900">
+                            {proj.name}
+                          </span>
+                          <Badge
+                            variant={PROJECT_STATUS_VARIANTS[proj.status] || 'outline'}
+                          >
+                            {proj.status}
+                          </Badge>
+                        </div>
+                        <span className="shrink-0 text-zinc-500">
+                          {proj.completedTasks}/{proj.totalTasks} tasks ({proj.progressPercent}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100">
+                        <div
+                          className="h-full rounded-full bg-emerald-600 transition-all"
+                          style={{ width: `${proj.progressPercent}%` }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
           </Card>
         </div>
 
@@ -621,16 +839,24 @@ export default function DashboardPage() {
                 </div>
 
                 {isAdmin && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowAddUser((prev) => !prev)}
-                    className="h-8 gap-1 border-zinc-300 px-2.5 text-xs text-zinc-800"
-                  >
-                    <UserPlus className="size-3.5" aria-hidden="true" />
-                    {showAddUser ? 'Close' : 'Add User'}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Link
+                      to="/users"
+                      className="text-xs font-medium text-zinc-600 underline-offset-4 hover:text-zinc-900 hover:underline"
+                    >
+                      Manage
+                    </Link>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowAddUser((prev) => !prev)}
+                      className="h-8 gap-1 border-zinc-300 px-2.5 text-xs text-zinc-800"
+                    >
+                      <UserPlus className="size-3.5" aria-hidden="true" />
+                      {showAddUser ? 'Close' : 'Add User'}
+                    </Button>
+                  </div>
                 )}
               </div>
 
@@ -807,6 +1033,8 @@ export default function DashboardPage() {
               onCancelEdit={() => setEditingTask(null)}
               employees={employeeOptions}
               assigneeUsers={users}
+              teams={teams}
+              projects={projects}
             />
           </div>
         </div>

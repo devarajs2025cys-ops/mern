@@ -19,7 +19,11 @@ export default function Navbar() {
   const navigate = useNavigate();
 
   const navItems = isAuthenticated
-    ? [...PUBLIC_NAV_ITEMS, { label: 'Workspace', to: '/workspace' }]
+    ? [
+        ...PUBLIC_NAV_ITEMS,
+        { label: 'Workspace', to: '/workspace' },
+        ...(user?.role === 'Admin' ? [{ label: 'Users', to: '/users' }] : []),
+      ]
     : PUBLIC_NAV_ITEMS;
 
   const handleLogout = async () => {

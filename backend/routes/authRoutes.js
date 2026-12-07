@@ -11,12 +11,13 @@ import {
 } from '../controllers/authController.js';
 import { uploadProfileImageField } from '../config/profileImageUploadConfig.js';
 import { protect } from '../middleware/authMiddleware.js';
+import { authRateLimiter } from '../middleware/rateLimitMiddleware.js';
 import { authorizeRoles } from '../middleware/roleMiddleware.js';
 
 const authRouter = express.Router();
 
-authRouter.post('/register', register);
-authRouter.post('/login', login);
+authRouter.post('/register', authRateLimiter, register);
+authRouter.post('/login', authRateLimiter, login);
 authRouter.post('/logout', logout);
 authRouter.get('/me', protect, getMe);
 authRouter.put('/profile', protect, updateProfile);

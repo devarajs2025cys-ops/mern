@@ -17,6 +17,31 @@ const projectSchema = new mongoose.Schema(
       maxlength: [1000, 'Project description cannot exceed 1000 characters'],
       default: '',
     },
+    startDate: {
+      type: String,
+      trim: true,
+      default: '',
+      validate: {
+        validator: (val) => !val || !Number.isNaN(Date.parse(val)),
+        message: 'Please provide a valid project start date',
+      },
+    },
+    endDate: {
+      type: String,
+      trim: true,
+      default: '',
+      validate: {
+        validator(val) {
+          if (!val) return true;
+          if (Number.isNaN(Date.parse(val))) return false;
+          if (this.startDate && !Number.isNaN(Date.parse(this.startDate))) {
+            return Date.parse(val) >= Date.parse(this.startDate);
+          }
+          return true;
+        },
+        message: 'End date must be valid and on or after the start date',
+      },
+    },
     status: {
       type: String,
       enum: {

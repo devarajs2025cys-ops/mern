@@ -4,8 +4,9 @@ export const TASK_STATUSES = [
   'Not Started',
   'Started',
   'Pending',
-  'Processing',
   'In Progress',
+  'Processing',
+  'In Review',
   'Completed',
 ];
 
