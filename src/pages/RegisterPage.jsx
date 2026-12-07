@@ -22,6 +22,7 @@ export default function RegisterPage() {
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [role, setRole] = useState('Employee');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -47,7 +48,7 @@ export default function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register({ fullName, email, password });
+      await register({ fullName, email, password, role });
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(extractApiError(err, 'Registration failed.'));
@@ -108,6 +109,23 @@ export default function RegisterPage() {
                 required
                 className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="register-role" className="text-zinc-700">
+                Role
+              </Label>
+              <select
+                id="register-role"
+                name="role"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className="flex h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs outline-none focus-visible:border-zinc-900 focus-visible:ring-3 focus-visible:ring-zinc-900/15"
+              >
+                <option value="Employee">Employee</option>
+                <option value="Manager">Manager</option>
+                <option value="Admin">Admin</option>
+              </select>
             </div>
 
             <div className="space-y-1.5">

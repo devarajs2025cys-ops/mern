@@ -132,20 +132,43 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
     });
     assert.equal(invalidCookieMe.status, 401);
 
-    // Register public user -> always assigned Employee role (ignores spoofed Admin role) and gets HttpOnly cookie
+    // Reject unsupported role on registration
+    const invalidRoleReg = await request('/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Bad Role',
+        email: 'bad-role@pulseworks.ai',
+        password: 'Password123!',
+        role: 'Superuser',
+      },
+    });
+    assert.equal(invalidRoleReg.status, 400);
+
+    // Register public user -> defaults to Employee when omitted, or accepts explicit Admin/Manager role
     const reg = await request('/api/auth/register', {
       method: 'POST',
       body: {
         fullName: 'Taylor Brooks',
         email: 'taylor@pulseworks.ai',
         password: 'Password123!',
-        role: 'Admin',
       },
     });
     assert.equal(reg.status, 201);
     assert.equal(reg.data.user.role, 'Employee');
     assert.equal(reg.data.user.password, undefined);
     assert.equal(reg.data.token, undefined);
+
+    const adminReg = await request('/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Riley Admin',
+        email: 'riley-admin@pulseworks.ai',
+        password: 'Password123!',
+        role: 'Admin',
+      },
+    });
+    assert.equal(adminReg.status, 201);
+    assert.equal(adminReg.data.user.role, 'Admin');
 
     const regSetCookie = reg.setCookies.find((c) => c.startsWith(`${AUTH_COOKIE_NAME}=`));
     assert.ok(regSetCookie);
@@ -161,8 +184,27 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
     assert.equal(meAfterRegister.status, 200);
     assert.equal(meAfterRegister.data.user.email, 'taylor@pulseworks.ai');
 
-    // Login sets fresh HttpOnly cookie
-    const login = await loginAs('taylor@pulseworks.ai', 'Password123!');
+    // Login specifying mismatched role returns 403 and sets no cookie
+    const mismatchLogin = await request('/api/auth/login', {
+      method: 'POST',
+      body: {
+        email: 'taylor@pulseworks.ai',
+        password: 'Password123!',
+        role: 'Admin',
+      },
+    });
+    assert.equal(mismatchLogin.status, 403);
+    assert.equal(mismatchLogin.setCookies.length, 0);
+
+    // Login specifying matching role sets fresh HttpOnly cookie
+    const login = await request('/api/auth/login', {
+      method: 'POST',
+      body: {
+        email: 'taylor@pulseworks.ai',
+        password: 'Password123!',
+        role: 'Employee',
+      },
+    });
     assert.equal(login.status, 200);
     assert.equal(login.data.token, undefined);
     const loginSetCookie = login.setCookies.find((c) => c.startsWith(`${AUTH_COOKIE_NAME}=`));

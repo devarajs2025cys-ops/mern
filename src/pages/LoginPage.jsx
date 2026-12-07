@@ -22,6 +22,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState('');
   const [error, setError] = useState('');
   const [forgotNotice, setForgotNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -37,7 +38,7 @@ export default function LoginPage() {
     setSubmitting(true);
 
     try {
-      await login({ email, password });
+      await login(role ? { email, password, role } : { email, password });
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(extractApiError(err, 'Sign in failed.'));
@@ -115,6 +116,24 @@ export default function LoginPage() {
                 required
                 className="h-10 border-zinc-300 focus-visible:border-zinc-900 focus-visible:ring-zinc-900/15"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="login-role" className="text-zinc-700">
+                Role <span className="font-normal text-zinc-400">(optional)</span>
+              </Label>
+              <select
+                id="login-role"
+                name="role"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className="flex h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs outline-none focus-visible:border-zinc-900 focus-visible:ring-3 focus-visible:ring-zinc-900/15"
+              >
+                <option value="">Use account role (Auto)</option>
+                <option value="Employee">Employee</option>
+                <option value="Manager">Manager</option>
+                <option value="Admin">Admin</option>
+              </select>
             </div>
 
             <Button

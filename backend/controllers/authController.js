@@ -4,7 +4,7 @@ import {
   signAuthToken,
 } from '../config/cookieConfig.js';
 import cloudinaryDefault from '../config/cloudinaryConfig.js';
-import User, { normalizeUserRole } from '../models/User.js';
+import User, { USER_ROLES, normalizeUserRole } from '../models/User.js';
 
 function sanitizeUser(user) {
   return {
@@ -35,10 +35,16 @@ function uploadBufferToCloudinary(cloudinaryClient, buffer) {
 
 export async function register(req, res, next) {
   try {
-    const { fullName, email, password } = req.body ?? {};
+    const { fullName, email, password, role = 'Employee' } = req.body ?? {};
     if (!fullName || !email || !password) {
       res.status(400);
       return next(new Error('Full name, email, and password are required.'));
+    }
+
+    const requestedRole = role ? normalizeUserRole(role) : 'Employee';
+    if (!USER_ROLES.includes(requestedRole)) {
+      res.status(400);
+      return next(new Error('Role must be Admin, Manager, or Employee.'));
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
@@ -52,7 +58,7 @@ export async function register(req, res, next) {
       fullName: String(fullName).trim(),
       email: normalizedEmail,
       password,
-      role: 'Employee',
+      role: requestedRole,
     });
 
     res.cookie(AUTH_COOKIE_NAME, signAuthToken(user), getAuthCookieOptions());
@@ -68,7 +74,7 @@ export async function register(req, res, next) {
 
 export async function login(req, res, next) {
   try {
-    const { email, password } = req.body ?? {};
+    const { email, password, role } = req.body ?? {};
     if (!email || !password) {
       res.status(400);
       return next(new Error('Email and password are required.'));
@@ -82,6 +88,21 @@ export async function login(req, res, next) {
     }
 
     user.role = normalizeUserRole(user.role);
+
+    if (role !== undefined && String(role).trim() !== '') {
+      const requestedRole = normalizeUserRole(role);
+      if (!USER_ROLES.includes(requestedRole)) {
+        res.status(400);
+        return next(new Error('Role must be Admin, Manager, or Employee.'));
+      }
+      if (requestedRole !== user.role) {
+        res.status(403);
+        return next(
+          new Error(`Role mismatch: this account is registered as ${user.role}.`)
+        );
+      }
+    }
+
     res.cookie(AUTH_COOKIE_NAME, signAuthToken(user), getAuthCookieOptions());
 
     return res.status(200).json({
