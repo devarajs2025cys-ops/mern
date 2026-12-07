@@ -422,6 +422,28 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
       ).status,
       403
     );
+    assert.equal(
+      (
+        await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
+          method: 'PUT',
+          cookie: mayaCookie,
+          body: { title: 'Tampered Title' },
+        })
+      ).status,
+      403
+    );
+
+    // Employee Maya CAN step task progress: Not Started -> Started -> Pending -> Processing -> Completed
+    for (const nextStatus of ['Not Started', 'Started', 'Pending', 'Processing']) {
+      const stageUpdate = await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
+        method: 'PATCH',
+        cookie: mayaCookie,
+        body: { status: nextStatus },
+      });
+      assert.equal(stageUpdate.status, 200);
+      assert.equal(stageUpdate.data.status, nextStatus);
+      assert.equal(stageUpdate.data.completed, false);
+    }
 
     // Employee Maya CAN complete her permitted task and attach/replace/delete her task report
     const mayaComplete = await request(`/api/tasks/${mgrCreatedTask.data.id}`, {
@@ -430,6 +452,7 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
       body: { status: 'Completed' },
     });
     assert.equal(mayaComplete.status, 200);
+    assert.equal(mayaComplete.data.status, 'Completed');
     assert.equal(mayaComplete.data.completed, true);
 
     // Jordan cannot attach a report to Maya's task (403)

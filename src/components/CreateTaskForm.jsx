@@ -31,7 +31,7 @@ import {
   formatReportSize,
   validateReportFile,
 } from '@/lib/reportFile';
-import { EMPLOYEES, taskSchema } from '@/lib/taskSchema';
+import { EMPLOYEES, getTaskProgressOptions, taskSchema } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
 const EMPTY_VALUES = {
@@ -445,9 +445,11 @@ export default function CreateTaskForm({
                 {...register('status')}
               >
                 <option value="">Select status...</option>
-                <option value="Pending">Pending</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Completed">Completed</option>
+                {getTaskProgressOptions(editingTask?.status).map((statusOption) => (
+                  <option key={statusOption} value={statusOption}>
+                    {statusOption}
+                  </option>
+                ))}
               </select>
               <FieldError message={errors.status?.message} />
             </div>

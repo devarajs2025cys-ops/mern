@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { CheckCircle2, Circle, Eye, Pencil, Trash2 } from 'lucide-react';
+import { Eye, Pencil, Trash2 } from 'lucide-react';
 import CreateTaskForm from '@/components/CreateTaskForm';
 import FileUpload from '@/components/FileUpload';
 import TaskDetailsModal from '@/components/TaskDetailsModal';
@@ -12,21 +12,14 @@ import {
   fetchEmployees,
   fetchTasks,
   fetchUsers,
-  toggleTaskStatus,
+  updateTaskProgress,
 } from '@/lib/api';
-import { EMPLOYEES } from '@/lib/taskSchema';
-
-const PRIORITY_VARIANTS = {
-  Low: 'secondary',
-  Medium: 'warning',
-  High: 'destructive',
-};
-
-const STATUS_VARIANTS = {
-  Pending: 'outline',
-  'In Progress': 'neutral',
-  Completed: 'success',
-};
+import {
+  EMPLOYEES,
+  PRIORITY_VARIANTS,
+  STATUS_VARIANTS,
+  getTaskProgressOptions,
+} from '@/lib/taskSchema';
 
 export default function TasksPage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
@@ -133,17 +126,18 @@ export default function TasksPage() {
     );
   };
 
-  const handleToggleStatus = async (task) => {
+  const handleProgressChange = async (task, nextStatus) => {
     const taskId = task.id || task._id;
+    if (!taskId || nextStatus === task.status) return;
     setBusyId(taskId);
     try {
-      const updated = await toggleTaskStatus(taskId, !task.completed);
+      const updated = await updateTaskProgress(taskId, nextStatus);
       handleReportUpdated(updated);
     } catch (err) {
       setDataState((prev) => ({
         ...prev,
         ownerKey: activeOwnerKey,
-        error: extractApiError(err, 'Could not update task status.'),
+        error: extractApiError(err, 'Could not update task progress.'),
       }));
     } finally {
       setBusyId(null);
@@ -188,7 +182,7 @@ export default function TasksPage() {
           <p className="mt-1 text-sm text-zinc-600">
             {canCreateOrEdit
               ? 'Create, assign, and manage tasks persisted in MongoDB.'
-              : 'Showing only tasks assigned to your account.'}
+              : 'Update your task progress and attach completion reports below.'}
           </p>
         </div>
 
@@ -223,6 +217,7 @@ export default function TasksPage() {
             </h2>
             {tasks.map((task) => {
               const taskId = task.id || task._id;
+              const progressOptions = getTaskProgressOptions(task.status);
               return (
                 <div
                   key={taskId}
@@ -247,28 +242,20 @@ export default function TasksPage() {
                     <p className="text-xs text-zinc-500">
                       {task.assignedEmployee} &bull; Due {task.dueDate}
                     </p>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        aria-label={`Progress for ${task.title}`}
+                        value={task.status}
                         disabled={busyId === taskId}
-                        onClick={() => handleToggleStatus(task)}
-                        aria-label={
-                          task.completed
-                            ? `Reopen ${task.title}`
-                            : `Mark ${task.title} completed`
-                        }
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
+                        onChange={(e) => handleProgressChange(task, e.target.value)}
+                        className="h-7 rounded-md border border-zinc-200 bg-zinc-50 px-2 text-xs font-medium text-zinc-800 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-50"
                       >
-                        {task.completed ? (
-                          <CheckCircle2
-                            className="size-3.5 text-emerald-600"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Circle className="size-3.5 text-zinc-400" aria-hidden="true" />
-                        )}
-                        {task.completed ? 'Completed' : 'Complete'}
-                      </button>
+                        {progressOptions.map((statusOption) => (
+                          <option key={statusOption} value={statusOption}>
+                            {statusOption}
+                          </option>
+                        ))}
+                      </select>
                       <button
                         type="button"
                         onClick={() => setDetailsTask(task)}

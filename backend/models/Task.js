@@ -1,5 +1,14 @@
 import mongoose from 'mongoose';
 
+export const TASK_STATUSES = [
+  'Not Started',
+  'Started',
+  'Pending',
+  'Processing',
+  'In Progress',
+  'Completed',
+];
+
 const reportFileSchema = new mongoose.Schema(
   {
     originalName: { type: String, required: true },
@@ -49,8 +58,8 @@ const taskSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['Pending', 'In Progress', 'Completed'],
-      default: 'Pending',
+      enum: TASK_STATUSES,
+      default: 'Not Started',
     },
     completed: {
       type: Boolean,

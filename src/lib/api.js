@@ -48,6 +48,11 @@ export async function toggleTaskStatus(id, completed) {
   return response.data;
 }
 
+export async function updateTaskProgress(id, status) {
+  const response = await apiClient.patch(`/tasks/${id}`, { status });
+  return response.data;
+}
+
 export async function deleteTask(id) {
   const response = await apiClient.delete(`/tasks/${id}`);
   return response.data;

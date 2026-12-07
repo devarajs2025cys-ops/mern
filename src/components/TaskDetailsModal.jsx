@@ -1,22 +1,39 @@
+import { useState } from 'react';
 import { Calendar, Pencil, User, X } from 'lucide-react';
 import FileUpload from '@/components/FileUpload';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-
-const PRIORITY_VARIANTS = {
-  Low: 'secondary',
-  Medium: 'warning',
-  High: 'destructive',
-};
-
-const STATUS_VARIANTS = {
-  Pending: 'outline',
-  'In Progress': 'neutral',
-  Completed: 'success',
-};
+import { extractApiError, updateTaskProgress } from '@/lib/api';
+import {
+  PRIORITY_VARIANTS,
+  STATUS_VARIANTS,
+  getTaskProgressOptions,
+} from '@/lib/taskSchema';
 
 export default function TaskDetailsModal({ task, onClose, onEdit, onTaskUpdated }) {
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [statusError, setStatusError] = useState('');
+
   if (!task) return null;
+
+  const taskId = task.id || task._id;
+  const progressOptions = getTaskProgressOptions(task.status);
+
+  const handleProgressChange = async (event) => {
+    const nextStatus = event.target.value;
+    if (!taskId || nextStatus === task.status || updatingStatus) return;
+
+    setUpdatingStatus(true);
+    setStatusError('');
+    try {
+      const updatedTask = await updateTaskProgress(taskId, nextStatus);
+      onTaskUpdated?.(updatedTask);
+    } catch (err) {
+      setStatusError(extractApiError(err, 'Could not update task progress.'));
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   return (
     <div
@@ -70,6 +87,35 @@ export default function TaskDetailsModal({ task, onClose, onEdit, onTaskUpdated 
               <dd className="mt-1 font-medium text-zinc-900">{task.dueDate}</dd>
             </div>
           </dl>
+
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="modal-task-progress"
+                className="text-xs font-medium text-zinc-700"
+              >
+                Task Progress
+              </label>
+              <select
+                id="modal-task-progress"
+                value={task.status}
+                disabled={updatingStatus}
+                onChange={handleProgressChange}
+                className="h-8 rounded-md border border-zinc-300 bg-white px-2.5 text-xs font-medium text-zinc-900 shadow-xs outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-60"
+              >
+                {progressOptions.map((statusOption) => (
+                  <option key={statusOption} value={statusOption}>
+                    {statusOption}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {statusError && (
+              <p role="alert" className="mt-1.5 text-[11px] font-medium text-rose-600">
+                {statusError}
+              </p>
+            )}
+          </div>
 
           <FileUpload task={task} onTaskUpdated={onTaskUpdated} />
 

@@ -32,8 +32,9 @@ import {
   fetchTasks,
   fetchUsers,
   toggleTaskStatus,
+  updateTaskProgress,
 } from '@/lib/api';
-import { EMPLOYEES } from '@/lib/taskSchema';
+import { EMPLOYEES, getTaskProgressOptions } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
 
 async function fetchDashboardPayload(role) {
@@ -155,6 +156,25 @@ export default function DashboardPage() {
       );
     } catch (err) {
       setDashboardError(extractApiError(err, 'Could not update task status.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleProgressChange = async (task, nextStatus) => {
+    const taskId = task.id || task._id;
+    if (!taskId || nextStatus === task.status) return;
+    setBusyId(taskId);
+    try {
+      const updated = await updateTaskProgress(taskId, nextStatus);
+      updateTasksList((prev) =>
+        prev.map((item) => ((item.id || item._id) === taskId ? updated : item))
+      );
+      setDetailsTask((prev) =>
+        prev && (prev.id || prev._id) === taskId ? updated : prev
+      );
+    } catch (err) {
+      setDashboardError(extractApiError(err, 'Could not update task progress.'));
     } finally {
       setBusyId(null);
     }
@@ -399,9 +419,19 @@ export default function DashboardPage() {
                               Upload Report
                             </button>
                           ) : null}
-                          <Badge variant={task.completed ? 'success' : 'outline'}>
-                            {task.status}
-                          </Badge>
+                          <select
+                            aria-label={`Progress for ${task.title}`}
+                            value={task.status}
+                            disabled={busyId === taskId}
+                            onChange={(e) => handleProgressChange(task, e.target.value)}
+                            className="h-7 rounded-md border border-zinc-200 bg-zinc-50 px-2 text-xs font-medium text-zinc-800 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-50"
+                          >
+                            {getTaskProgressOptions(task.status).map((statusOption) => (
+                              <option key={statusOption} value={statusOption}>
+                                {statusOption}
+                              </option>
+                            ))}
+                          </select>
                           <button
                             type="button"
                             onClick={() => setDetailsTask(task)}

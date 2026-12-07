@@ -218,7 +218,7 @@ export async function createTask(req, res, next) {
       managerId,
       priority,
       dueDate,
-      status = 'Pending',
+      status = 'Not Started',
     } = req.body ?? {};
 
     const resolvedAssignment = await resolveAssignedUser({
@@ -295,10 +295,17 @@ export async function updateTask(req, res, next) {
       const triesChangeManager =
         managerId !== undefined &&
         String(managerId || '') !== String(task.managerId || '');
+      const triesChangeMeta =
+        (title !== undefined && String(title).trim() !== task.title) ||
+        (description !== undefined && String(description).trim() !== task.description) ||
+        (priority !== undefined && priority !== task.priority) ||
+        (dueDate !== undefined && dueDate !== task.dueDate);
 
-      if (triesReassignName || triesReassignId || triesChangeManager) {
+      if (triesReassignName || triesReassignId || triesChangeManager || triesChangeMeta) {
         res.status(403);
-        return next(new Error('Forbidden: employees cannot reassign tasks.'));
+        return next(
+          new Error('Forbidden: employees can only update task progress status.')
+        );
       }
     }
 
