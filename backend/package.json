@@ -7,7 +7,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js",
+    "dev": "node --watch --watch-path=config --watch-path=controllers --watch-path=data --watch-path=middleware --watch-path=models --watch-path=routes --watch-path=app.js --watch-path=server.js server.js",
     "seed": "node seed.js",
     "test": "node --test tests/*.test.js"
   },
