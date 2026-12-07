@@ -31,6 +31,10 @@ export async function protect(req, res, next) {
       res.status(401);
       return next(new Error('Not authorized: account not found.'));
     }
+    if (user.isActive === false) {
+      res.status(403);
+      return next(new Error('Account is deactivated. Contact an administrator.'));
+    }
     user.role = normalizeUserRole(user.role);
     req.user = user;
     req.auth = decoded;

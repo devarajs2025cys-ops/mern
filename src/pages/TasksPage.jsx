@@ -6,6 +6,7 @@ import FileUpload from '@/components/FileUpload';
 import TaskDetailsModal from '@/components/TaskDetailsModal';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/useAuth';
+import { useSocket } from '@/hooks/useSocket';
 import {
   deleteTask,
   extractApiError,
@@ -23,6 +24,7 @@ import {
 
 export default function TasksPage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
+  const { subscribe } = useSocket();
   const [dataState, setDataState] = useState({
     ownerKey: '',
     tasks: [],
@@ -84,6 +86,59 @@ export default function TasksPage() {
       active = false;
     };
   }, [activeOwnerKey, authLoading, isAuthenticated, isAdmin, isManager]);
+
+  useEffect(() => {
+    if (!activeOwnerKey) return undefined;
+
+    const onCreated = (incoming) => {
+      if (!incoming?.id) return;
+      setDataState((prev) => {
+        if (prev.ownerKey !== activeOwnerKey) return prev;
+        if (prev.tasks.some((t) => (t.id || t._id) === incoming.id)) return prev;
+        return { ...prev, tasks: [incoming, ...prev.tasks] };
+      });
+    };
+
+    const onUpdated = (incoming) => {
+      const incomingId = incoming?.id || incoming?._id;
+      if (!incomingId) return;
+      setDataState((prev) => {
+        if (prev.ownerKey !== activeOwnerKey) return prev;
+        const exists = prev.tasks.some((t) => (t.id || t._id) === incomingId);
+        return {
+          ...prev,
+          tasks: exists
+            ? prev.tasks.map((t) => ((t.id || t._id) === incomingId ? incoming : t))
+            : [incoming, ...prev.tasks],
+        };
+      });
+      setDetailsTask((prev) =>
+        prev && (prev.id || prev._id) === incomingId ? incoming : prev
+      );
+    };
+
+    const onDeleted = (payload) => {
+      const deletedId = payload?.id;
+      if (!deletedId) return;
+      setDataState((prev) => {
+        if (prev.ownerKey !== activeOwnerKey) return prev;
+        return {
+          ...prev,
+          tasks: prev.tasks.filter((t) => (t.id || t._id) !== deletedId),
+        };
+      });
+      setDetailsTask((prev) =>
+        prev && (prev.id || prev._id) === deletedId ? null : prev
+      );
+    };
+
+    const unsubs = [
+      subscribe('task:created', onCreated),
+      subscribe('task:updated', onUpdated),
+      subscribe('task:deleted', onDeleted),
+    ];
+    return () => unsubs.forEach((off) => off());
+  }, [activeOwnerKey, subscribe]);
 
   if (!authLoading && !isAuthenticated) {
     return <Navigate to="/login" replace />;

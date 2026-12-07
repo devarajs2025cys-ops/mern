@@ -11,6 +11,9 @@ import taskRoutes from './routes/taskRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
+import activityRoutes from './routes/activityRoutes.js';
+import teamRoutes from './routes/teamRoutes.js';
+import projectRoutes from './routes/projectRoutes.js';
 
 const app = express();
 
@@ -39,6 +42,10 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/activities', activityRoutes);
+app.use('/api/notifications', activityRoutes);
+app.use('/api/teams', teamRoutes);
+app.use('/api/projects', projectRoutes);
 
 app.use((req, res, next) => {
   res.status(404);

@@ -11,8 +11,10 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
+  UserPlus,
   Users,
 } from 'lucide-react';
+import ActivityFeed from '@/components/ActivityFeed';
 import CreateTaskForm from '@/components/CreateTaskForm';
 import TaskDetailsModal from '@/components/TaskDetailsModal';
 import { Badge } from '@/components/ui/badge';
@@ -24,8 +26,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { useAuth } from '@/hooks/useAuth';
+import { useSocket } from '@/hooks/useSocket';
 import {
+  createUser,
   deleteTask,
   extractApiError,
   fetchEmployees,
@@ -33,6 +38,7 @@ import {
   fetchUsers,
   toggleTaskStatus,
   updateTaskProgress,
+  updateUserStatus,
 } from '@/lib/api';
 import { EMPLOYEES, getTaskProgressOptions } from '@/lib/taskSchema';
 import { cn } from '@/lib/utils';
@@ -54,6 +60,7 @@ async function fetchDashboardPayload(role) {
 
 export default function DashboardPage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth();
+  const { subscribe } = useSocket();
   const [dataState, setDataState] = useState({
     ownerKey: '',
     tasks: [],
@@ -63,6 +70,14 @@ export default function DashboardPage() {
   const [busyId, setBusyId] = useState(null);
   const [editingTask, setEditingTask] = useState(null);
   const [detailsTask, setDetailsTask] = useState(null);
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [newUserDraft, setNewUserDraft] = useState({
+    fullName: '',
+    email: '',
+    password: '',
+    role: 'Employee',
+  });
+  const [userActionBusy, setUserActionBusy] = useState('');
 
   const role = user?.role || 'Employee';
   const activeOwnerKey = user?.id ? `${user.id}:${role}` : '';
@@ -123,6 +138,75 @@ export default function DashboardPage() {
       active = false;
     };
   }, [activeOwnerKey, authLoading, isAuthenticated, role]);
+
+  useEffect(() => {
+    if (!activeOwnerKey) return undefined;
+
+    const handleTaskCreated = (incoming) => {
+      if (!incoming?.id) return;
+      setDataState((prev) => {
+        if (prev.ownerKey !== activeOwnerKey) return prev;
+        if (prev.tasks.some((t) => (t.id || t._id) === incoming.id)) return prev;
+        return { ...prev, tasks: [incoming, ...prev.tasks] };
+      });
+    };
+
+    const handleTaskUpdated = (incoming) => {
+      const incomingId = incoming?.id || incoming?._id;
+      if (!incomingId) return;
+      setDataState((prev) => {
+        if (prev.ownerKey !== activeOwnerKey) return prev;
+        const exists = prev.tasks.some((t) => (t.id || t._id) === incomingId);
+        return {
+          ...prev,
+          tasks: exists
+            ? prev.tasks.map((t) => ((t.id || t._id) === incomingId ? incoming : t))
+            : [incoming, ...prev.tasks],
+        };
+      });
+      setDetailsTask((prev) =>
+        prev && (prev.id || prev._id) === incomingId ? incoming : prev
+      );
+    };
+
+    const handleTaskDeleted = (payload) => {
+      const deletedId = payload?.id;
+      if (!deletedId) return;
+      setDataState((prev) => {
+        if (prev.ownerKey !== activeOwnerKey) return prev;
+        return {
+          ...prev,
+          tasks: prev.tasks.filter((t) => (t.id || t._id) !== deletedId),
+        };
+      });
+      setDetailsTask((prev) =>
+        prev && (prev.id || prev._id) === deletedId ? null : prev
+      );
+    };
+
+    const handleUserUpsert = (incoming) => {
+      if (!incoming?.id || role !== 'Admin') return;
+      setDataState((prev) => {
+        if (prev.ownerKey !== activeOwnerKey) return prev;
+        const exists = prev.users.some((u) => u.id === incoming.id);
+        return {
+          ...prev,
+          users: exists
+            ? prev.users.map((u) => (u.id === incoming.id ? incoming : u))
+            : [...prev.users, incoming],
+        };
+      });
+    };
+
+    const unsubs = [
+      subscribe('task:created', handleTaskCreated),
+      subscribe('task:updated', handleTaskUpdated),
+      subscribe('task:deleted', handleTaskDeleted),
+      subscribe('user:created', handleUserUpsert),
+      subscribe('user:updated', handleUserUpsert),
+    ];
+    return () => unsubs.forEach((off) => off());
+  }, [activeOwnerKey, role, subscribe]);
 
   if (!authLoading && !isAuthenticated) {
     return <Navigate to="/login" replace />;
@@ -222,6 +306,47 @@ export default function DashboardPage() {
     );
   };
 
+  const handleCreateUserSubmit = async (event) => {
+    event.preventDefault();
+    if (userActionBusy) return;
+    setUserActionBusy('create');
+    try {
+      const created = await createUser(newUserDraft);
+      setNewUserDraft({
+        fullName: '',
+        email: '',
+        password: '',
+        role: 'Employee',
+      });
+      setShowAddUser(false);
+      setDataState((prev) =>
+        prev.ownerKey !== activeOwnerKey || prev.users.some((u) => u.id === created.id)
+          ? prev
+          : { ...prev, users: [...prev.users, created] }
+      );
+    } catch (err) {
+      setDashboardError(extractApiError(err, 'Could not create user account.'));
+    } finally {
+      setUserActionBusy('');
+    }
+  };
+
+  const handleToggleUserActive = async (member) => {
+    if (!member?.id || userActionBusy) return;
+    setUserActionBusy(member.id);
+    try {
+      const updated = await updateUserStatus(member.id, member.isActive === false);
+      setDataState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === updated.id ? updated : u)),
+      }));
+    } catch (err) {
+      setDashboardError(extractApiError(err, 'Could not update user activation status.'));
+    } finally {
+      setUserActionBusy('');
+    }
+  };
+
   const employeeOptions =
     users.length > 0
       ? users.map((u) => u.fullName)
@@ -231,7 +356,7 @@ export default function DashboardPage() {
 
   return (
     <main className="min-h-[calc(100svh-140px)] bg-zinc-50 px-4 py-10 sm:px-6">
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5">
@@ -242,10 +367,10 @@ export default function DashboardPage() {
             </div>
             <p className="mt-1 text-sm text-zinc-600">
               {isAdmin
-                ? 'Full Admin access to all tasks and team accounts.'
+                ? 'Full Admin access to tasks, users, and real-time workspace updates.'
                 : isManager
-                  ? 'Manager view for assigned team tasks and employee directory.'
-                  : 'Employee view showing only tasks assigned to you.'}
+                  ? 'Manager view for assigned team tasks, employees, and live activity.'
+                  : 'Employee view showing your assigned tasks and real-time updates.'}
             </p>
           </div>
 
@@ -341,7 +466,7 @@ export default function DashboardPage() {
                 {isAdmin ? 'MongoDB Tasks' : 'Your Assigned Tasks'}
               </CardTitle>
               <CardDescription className="text-xs text-zinc-500">
-                Toggle completion or inspect any permitted task
+                Update progress, upload reports, or post comments in real time
               </CardDescription>
             </CardHeader>
 
@@ -366,7 +491,7 @@ export default function DashboardPage() {
                     return (
                       <li
                         key={taskId}
-                        className="flex items-center justify-between gap-3 py-3"
+                        className="flex flex-wrap items-center justify-between gap-3 py-3"
                       >
                         <button
                           type="button"
@@ -472,38 +597,116 @@ export default function DashboardPage() {
 
           <Card className="border-zinc-200 bg-white shadow-xs lg:col-span-5">
             <CardHeader className="border-b border-zinc-100 pb-4">
-              <CardTitle className="flex items-center gap-2 text-base font-semibold text-zinc-900">
-                {canCreateOrEdit ? (
-                  <Users className="size-4 text-zinc-700" aria-hidden="true" />
-                ) : (
-                  <ShieldCheck className="size-4 text-zinc-700" aria-hidden="true" />
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base font-semibold text-zinc-900">
+                    {canCreateOrEdit ? (
+                      <Users className="size-4 text-zinc-700" aria-hidden="true" />
+                    ) : (
+                      <ShieldCheck className="size-4 text-zinc-700" aria-hidden="true" />
+                    )}
+                    {isAdmin
+                      ? 'All Users'
+                      : isManager
+                        ? 'Employees'
+                        : 'Your Permissions'}
+                  </CardTitle>
+                  <CardDescription className="text-xs text-zinc-500">
+                    {isAdmin
+                      ? 'Create, activate, or deactivate workspace accounts'
+                      : isManager
+                        ? 'Employee accounts available for task assignment'
+                        : 'Authenticated via HttpOnly JWT cookie'}
+                  </CardDescription>
+                </div>
+
+                {isAdmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowAddUser((prev) => !prev)}
+                    className="h-8 gap-1 border-zinc-300 px-2.5 text-xs text-zinc-800"
+                  >
+                    <UserPlus className="size-3.5" aria-hidden="true" />
+                    {showAddUser ? 'Close' : 'Add User'}
+                  </Button>
                 )}
-                {isAdmin
-                  ? 'All Users'
-                  : isManager
-                    ? 'Employees'
-                    : 'Your Permissions'}
-              </CardTitle>
-              <CardDescription className="text-xs text-zinc-500">
-                {isAdmin
-                  ? 'Registered users and roles in MongoDB'
-                  : isManager
-                    ? 'Employee accounts available for task assignment'
-                    : 'Authenticated via HttpOnly JWT cookie'}
-              </CardDescription>
+              </div>
+
+              {isAdmin && showAddUser && (
+                <form
+                  onSubmit={handleCreateUserSubmit}
+                  className="mt-3 space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3"
+                >
+                  <Input
+                    type="text"
+                    placeholder="Full name"
+                    required
+                    value={newUserDraft.fullName}
+                    onChange={(e) =>
+                      setNewUserDraft((prev) => ({ ...prev, fullName: e.target.value }))
+                    }
+                    className="h-8 border-zinc-300 bg-white text-xs"
+                  />
+                  <Input
+                    type="email"
+                    placeholder="Email address"
+                    required
+                    value={newUserDraft.email}
+                    onChange={(e) =>
+                      setNewUserDraft((prev) => ({ ...prev, email: e.target.value }))
+                    }
+                    className="h-8 border-zinc-300 bg-white text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <Input
+                      type="password"
+                      placeholder="Password (min 6)"
+                      minLength={6}
+                      required
+                      value={newUserDraft.password}
+                      onChange={(e) =>
+                        setNewUserDraft((prev) => ({ ...prev, password: e.target.value }))
+                      }
+                      className="h-8 flex-1 border-zinc-300 bg-white text-xs"
+                    />
+                    <select
+                      aria-label="New user role"
+                      value={newUserDraft.role}
+                      onChange={(e) =>
+                        setNewUserDraft((prev) => ({ ...prev, role: e.target.value }))
+                      }
+                      className="h-8 rounded-md border border-zinc-300 bg-white px-2 text-xs text-zinc-800"
+                    >
+                      <option value="Employee">Employee</option>
+                      <option value="Manager">Manager</option>
+                      <option value="Admin">Admin</option>
+                    </select>
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={userActionBusy === 'create'}
+                    className="h-8 w-full bg-zinc-900 text-xs text-white hover:bg-zinc-800"
+                  >
+                    {userActionBusy === 'create' ? 'Creating...' : 'Create User'}
+                  </Button>
+                </form>
+              )}
             </CardHeader>
 
             <CardContent>
               {!canCreateOrEdit ? (
                 <ul className="space-y-2.5 text-xs text-zinc-600">
                   <li className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
-                    View and filter tasks assigned to your account.
+                    Receive real-time task, team, project, and comment alerts via Socket.IO.
                   </li>
                   <li className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
-                    Update completion status on your permitted tasks.
+                    Update task progress from Not Started through Completed.
                   </li>
                   <li className="rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2">
-                    Upload PDF, JPG, or PNG completion reports.
+                    Upload PDF, JPG, or PNG completion reports and comment on tasks.
                   </li>
                 </ul>
               ) : loading ? (
@@ -520,43 +723,67 @@ export default function DashboardPage() {
                   No users found.
                 </p>
               ) : (
-                <ul className="divide-y divide-zinc-100">
-                  {users.map((member) => (
-                    <li
-                      key={member.id}
-                      className="flex items-center justify-between gap-3 py-3"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        {member.profileImage?.secure_url ? (
-                          <img
-                            src={member.profileImage.secure_url}
-                            alt={member.fullName}
-                            className="size-8 rounded-full border border-zinc-200 object-cover"
-                          />
-                        ) : (
-                          <span className="flex size-8 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
-                            {member.fullName?.[0]?.toUpperCase() || 'U'}
-                          </span>
-                        )}
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-zinc-900">
-                            {member.fullName}
-                          </p>
-                          <p className="truncate text-xs text-zinc-500">
-                            {member.email}
-                          </p>
+                <ul className="max-h-80 divide-y divide-zinc-100 overflow-y-auto">
+                  {users.map((member) => {
+                    const isSelf = member.id === user?.id;
+                    const active = member.isActive !== false;
+                    return (
+                      <li
+                        key={member.id}
+                        className="flex items-center justify-between gap-2 py-2.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {member.profileImage?.secure_url ? (
+                            <img
+                              src={member.profileImage.secure_url}
+                              alt={member.fullName}
+                              className="size-8 rounded-full border border-zinc-200 object-cover"
+                            />
+                          ) : (
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white">
+                              {member.fullName?.[0]?.toUpperCase() || 'U'}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-zinc-900">
+                              {member.fullName}
+                            </p>
+                            <p className="truncate text-xs text-zinc-500">
+                              {member.email}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                      <Badge variant="outline" className="shrink-0 text-[11px]">
-                        {member.role}
-                      </Badge>
-                    </li>
-                  ))}
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Badge variant="outline" className="text-[10px]">
+                            {member.role}
+                          </Badge>
+                          {isAdmin && !isSelf && (
+                            <button
+                              type="button"
+                              disabled={userActionBusy === member.id}
+                              onClick={() => void handleToggleUserActive(member)}
+                              className={cn(
+                                'rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors',
+                                active
+                                  ? 'border-zinc-200 bg-white text-zinc-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700'
+                                  : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              )}
+                            >
+                              {active ? 'Deactivate' : 'Activate'}
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </CardContent>
           </Card>
         </div>
+
+        <ActivityFeed />
       </div>
 
       <TaskDetailsModal

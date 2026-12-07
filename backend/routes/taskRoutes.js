@@ -1,6 +1,7 @@
 import express from 'express';
 import { taskReportUpload } from '../config/uploadConfig.js';
 import {
+  addTaskComment,
   createTask,
   deleteTask,
   deleteTaskReport,
@@ -21,6 +22,7 @@ taskRouter.get('/:id', getTaskById);
 taskRouter.post('/', authorizeRoles('Admin', 'Manager'), createTask);
 taskRouter.put('/:id', updateTask);
 taskRouter.patch('/:id', updateTask);
+taskRouter.post('/:id/comments', addTaskComment);
 taskRouter.post('/:id/report', taskReportUpload.single('file'), uploadTaskReport);
 taskRouter.delete('/:id/report', deleteTaskReport);
 taskRouter.delete('/:id', authorizeRoles('Admin'), deleteTask);

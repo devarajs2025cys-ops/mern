@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Calendar, Pencil, User, X } from 'lucide-react';
+import { Calendar, MessageSquare, Pencil, Send, User, X } from 'lucide-react';
 import FileUpload from '@/components/FileUpload';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { extractApiError, updateTaskProgress } from '@/lib/api';
+import { addTaskComment, extractApiError, updateTaskProgress } from '@/lib/api';
 import {
   PRIORITY_VARIANTS,
   STATUS_VARIANTS,
@@ -13,11 +13,15 @@ import {
 export default function TaskDetailsModal({ task, onClose, onEdit, onTaskUpdated }) {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [statusError, setStatusError] = useState('');
+  const [commentText, setCommentText] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
+  const [commentError, setCommentError] = useState('');
 
   if (!task) return null;
 
   const taskId = task.id || task._id;
   const progressOptions = getTaskProgressOptions(task.status);
+  const comments = Array.isArray(task.comments) ? task.comments : [];
 
   const handleProgressChange = async (event) => {
     const nextStatus = event.target.value;
@@ -32,6 +36,26 @@ export default function TaskDetailsModal({ task, onClose, onEdit, onTaskUpdated 
       setStatusError(extractApiError(err, 'Could not update task progress.'));
     } finally {
       setUpdatingStatus(false);
+    }
+  };
+
+  const handleCommentSubmit = async (event) => {
+    event.preventDefault();
+    const trimmed = commentText.trim();
+    if (!trimmed || !taskId || postingComment) return;
+
+    setPostingComment(true);
+    setCommentError('');
+    try {
+      const res = await addTaskComment(taskId, trimmed);
+      setCommentText('');
+      if (res?.task) {
+        onTaskUpdated?.(res.task);
+      }
+    } catch (err) {
+      setCommentError(extractApiError(err, 'Could not post comment.'));
+    } finally {
+      setPostingComment(false);
     }
   };
 
@@ -118,6 +142,64 @@ export default function TaskDetailsModal({ task, onClose, onEdit, onTaskUpdated 
           </div>
 
           <FileUpload task={task} onTaskUpdated={onTaskUpdated} />
+
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+              <MessageSquare className="size-3.5" aria-hidden="true" />
+              Comments ({comments.length})
+            </div>
+
+            {comments.length > 0 && (
+              <ul className="mb-3 max-h-36 space-y-2 overflow-y-auto">
+                {comments.map((comment) => (
+                  <li
+                    key={comment.id}
+                    className="rounded-md border border-zinc-200 bg-white px-2.5 py-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                      <span className="font-semibold text-zinc-800">
+                        {comment.authorName} ({comment.authorRole})
+                      </span>
+                      {comment.createdAt && (
+                        <span>
+                          {new Date(comment.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-zinc-700">{comment.text}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <form onSubmit={handleCommentSubmit} className="flex gap-2">
+              <input
+                type="text"
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Add a comment or progress note..."
+                aria-label="Task comment"
+                className="h-8 flex-1 rounded-md border border-zinc-300 bg-white px-2.5 text-xs text-zinc-900 outline-none focus-visible:border-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!commentText.trim() || postingComment}
+                className="h-8 gap-1 bg-zinc-900 px-2.5 text-xs text-white hover:bg-zinc-800"
+              >
+                <Send className="size-3" aria-hidden="true" />
+                Post
+              </Button>
+            </form>
+            {commentError && (
+              <p role="alert" className="mt-1.5 text-[11px] font-medium text-rose-600">
+                {commentError}
+              </p>
+            )}
+          </div>
 
           {task.updatedAt && (
             <p className="text-[11px] text-zinc-400">

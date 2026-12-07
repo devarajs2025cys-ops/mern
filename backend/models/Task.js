@@ -9,6 +9,33 @@ export const TASK_STATUSES = [
   'Completed',
 ];
 
+const commentSchema = new mongoose.Schema(
+  {
+    text: {
+      type: String,
+      required: [true, 'Comment text is required'],
+      trim: true,
+      maxlength: [1000, 'Comment cannot exceed 1000 characters'],
+    },
+    author: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+    authorName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    authorRole: {
+      type: String,
+      trim: true,
+      default: 'Employee',
+    },
+  },
+  { timestamps: true }
+);
+
 const reportFileSchema = new mongoose.Schema(
   {
     originalName: { type: String, required: true },
@@ -83,6 +110,20 @@ const taskSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null,
+    },
+    team: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Team',
+      default: null,
+    },
+    project: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Project',
+      default: null,
+    },
+    comments: {
+      type: [commentSchema],
+      default: [],
     },
   },
   { timestamps: true }

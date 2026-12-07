@@ -6,6 +6,7 @@ import {
   getEmployees,
   getUserById,
   updateUser,
+  updateUserStatus,
 } from '../controllers/userController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { authorizeRoles } from '../middleware/roleMiddleware.js';
@@ -19,6 +20,7 @@ userRouter.get('/', authorizeRoles('Admin'), getAllUsers);
 userRouter.get('/:id', authorizeRoles('Admin', 'Manager'), getUserById);
 userRouter.post('/', authorizeRoles('Admin'), createUser);
 userRouter.put('/:id', authorizeRoles('Admin'), updateUser);
+userRouter.patch('/:id/status', authorizeRoles('Admin'), updateUserStatus);
 userRouter.delete('/:id', authorizeRoles('Admin'), deleteUser);
 
 export default userRouter;

@@ -53,8 +53,8 @@ export async function updateTaskProgress(id, status) {
   return response.data;
 }
 
-export async function deleteTask(id) {
-  const response = await apiClient.delete(`/tasks/${id}`);
+export async function addTaskComment(taskId, text) {
+  const response = await apiClient.post(`/tasks/${taskId}/comments`, { text });
   return response.data;
 }
 
@@ -83,6 +83,11 @@ export async function deleteTaskReport(taskId) {
   return response.data.task;
 }
 
+export async function deleteTask(id) {
+  const response = await apiClient.delete(`/tasks/${id}`);
+  return response.data;
+}
+
 export async function fetchUsers() {
   const response = await apiClient.get('/users');
   return response.data;
@@ -100,6 +105,11 @@ export async function createUser(payload) {
 
 export async function updateUser(id, payload) {
   const response = await apiClient.put(`/users/${id}`, payload);
+  return response.data;
+}
+
+export async function updateUserStatus(id, isActive) {
+  const response = await apiClient.patch(`/users/${id}/status`, { isActive });
   return response.data;
 }
 
@@ -144,5 +154,65 @@ export async function uploadProfileImage(file) {
 
 export async function deleteProfileImage() {
   const response = await apiClient.delete('/auth/profile/image');
+  return response.data;
+}
+
+export async function fetchActivities(params = {}) {
+  const response = await apiClient.get('/activities', { params });
+  return response.data;
+}
+
+export async function fetchNotifications(params = {}) {
+  const response = await apiClient.get('/activities/notifications', { params });
+  return response.data;
+}
+
+export async function markNotificationRead(id) {
+  const response = await apiClient.patch(`/activities/notifications/${id}/read`);
+  return response.data;
+}
+
+export async function markAllNotificationsRead() {
+  const response = await apiClient.patch('/activities/notifications/read-all');
+  return response.data;
+}
+
+export async function fetchTeams() {
+  const response = await apiClient.get('/teams');
+  return response.data;
+}
+
+export async function createTeam(payload) {
+  const response = await apiClient.post('/teams', payload);
+  return response.data;
+}
+
+export async function updateTeam(id, payload) {
+  const response = await apiClient.put(`/teams/${id}`, payload);
+  return response.data;
+}
+
+export async function addTeamMember(teamId, userId) {
+  const response = await apiClient.post(`/teams/${teamId}/members`, { userId });
+  return response.data;
+}
+
+export async function removeTeamMember(teamId, userId) {
+  const response = await apiClient.delete(`/teams/${teamId}/members/${userId}`);
+  return response.data;
+}
+
+export async function fetchProjects() {
+  const response = await apiClient.get('/projects');
+  return response.data;
+}
+
+export async function createProject(payload) {
+  const response = await apiClient.post('/projects', payload);
+  return response.data;
+}
+
+export async function updateProject(id, payload) {
+  const response = await apiClient.put(`/projects/${id}`, payload);
   return response.data;
 }

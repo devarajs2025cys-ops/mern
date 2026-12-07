@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, User, X } from 'lucide-react';
 import AppLogo from '@/components/AppLogo';
+import NotificationsBell from '@/components/NotificationsBell';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
-const NAV_ITEMS = [
+const PUBLIC_NAV_ITEMS = [
   { label: 'Home', to: '/' },
   { label: 'Dashboard', to: '/dashboard' },
   { label: 'Tasks', to: '/tasks' },
@@ -16,6 +17,10 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
+
+  const navItems = isAuthenticated
+    ? [...PUBLIC_NAV_ITEMS, { label: 'Workspace', to: '/workspace' }]
+    : PUBLIC_NAV_ITEMS;
 
   const handleLogout = async () => {
     setMobileOpen(false);
@@ -37,7 +42,7 @@ export default function Navbar() {
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -59,6 +64,7 @@ export default function Navbar() {
         <div className="hidden items-center gap-2 md:flex">
           {isAuthenticated ? (
             <>
+              <NotificationsBell />
               <NavLink
                 to="/profile"
                 className={({ isActive }) =>
@@ -122,21 +128,24 @@ export default function Navbar() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          aria-label="Toggle navigation menu"
-          aria-expanded={mobileOpen}
-          className="inline-flex size-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100 md:hidden"
-        >
-          {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
-        </button>
+        <div className="flex items-center gap-2 md:hidden">
+          {isAuthenticated && <NotificationsBell />}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileOpen}
+            className="inline-flex size-9 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+          >
+            {mobileOpen ? <X className="size-4" /> : <Menu className="size-4" />}
+          </button>
+        </div>
       </div>
 
       {mobileOpen && (
         <div className="border-t border-zinc-200 bg-white px-4 py-3 md:hidden">
           <nav className="flex flex-col gap-1">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}

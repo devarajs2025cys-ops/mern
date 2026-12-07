@@ -48,6 +48,10 @@ const userSchema = new mongoose.Schema(
       default: 'Employee',
       set: normalizeUserRole,
     },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
     profileImage: {
       secure_url: { type: String, default: '' },
       public_id: { type: String, default: '' },

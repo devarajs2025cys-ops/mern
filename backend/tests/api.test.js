@@ -5,13 +5,16 @@ import http from 'node:http';
 import { join } from 'node:path';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { io as createSocketClient } from 'socket.io-client';
 import app from '../app.js';
 import { AUTH_COOKIE_NAME } from '../config/cookieConfig.js';
+import { initSocketIO } from '../config/socketConfig.js';
 import { UPLOAD_DIRECTORY } from '../config/uploadConfig.js';
 import { seedDatabase } from '../data/seedData.js';
 
 let mongod;
 let server;
+let ioServer;
 let baseUrl;
 const destroyedPublicIds = [];
 
@@ -91,6 +94,7 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
     };
 
     server = http.createServer(app);
+    ioServer = initSocketIO(server, app);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address();
     baseUrl = `http://127.0.0.1:${port}`;
@@ -98,6 +102,7 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
 
   after(async () => {
     delete app.locals.cloudinary;
+    ioServer?.close();
     await new Promise((resolve) => server.close(resolve));
     await mongoose.disconnect();
     await mongod.stop();
@@ -862,5 +867,319 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
     assert.equal(deletedAvatar.status, 200);
     assert.equal(deletedAvatar.data.user.profileImage.secure_url, '');
     assert.ok(destroyedPublicIds.includes(secondJson.profileImage.public_id));
+  });
+
+  it('authenticates Socket.IO via HttpOnly cookies and broadcasts deduplicated Admin, Team, Project, Task, and Comment notifications', async () => {
+    // Reject unauthenticated Socket.IO connection
+    await assert.rejects(
+      new Promise((resolve, reject) => {
+        const unauthSocket = createSocketClient(baseUrl, {
+          transports: ['websocket'],
+          reconnection: false,
+        });
+        unauthSocket.on('connect', () => {
+          unauthSocket.disconnect();
+          resolve('connected');
+        });
+        unauthSocket.on('connect_error', (err) => {
+          unauthSocket.disconnect();
+          reject(err);
+        });
+      }),
+      /Unauthorized/i
+    );
+
+    const admin1Auth = await loginAs('priya@pulseworks.ai');
+    const admin2Auth = await loginAs('riley-admin@pulseworks.ai');
+    const managerAuth = await loginAs('alex@pulseworks.ai');
+    const mayaAuth = await loginAs('maya@pulseworks.ai');
+    const jordanAuth = await loginAs('jordan@pulseworks.ai');
+
+    const connectAuthedSocket = (cookie) =>
+      new Promise((resolve, reject) => {
+        const socket = createSocketClient(baseUrl, {
+          transports: ['websocket'],
+          reconnection: false,
+          extraHeaders: { Cookie: cookie },
+        });
+        const notifications = [];
+        const activities = [];
+        socket.on('notification:new', (item) => notifications.push(item));
+        socket.on('activity:new', (item) => activities.push(item));
+        socket.once('socket:ready', () =>
+          resolve({ socket, notifications, activities })
+        );
+        socket.once('connect_error', (err) => {
+          socket.disconnect();
+          reject(err);
+        });
+      });
+
+    const waitForCondition = async (check, timeoutMs = 3000) => {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        if (check()) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error('Timed out waiting for Socket.IO event');
+    };
+
+    const admin1 = await connectAuthedSocket(admin1Auth.cookiePair);
+    const admin2 = await connectAuthedSocket(admin2Auth.cookiePair);
+    const manager = await connectAuthedSocket(managerAuth.cookiePair);
+    const maya = await connectAuthedSocket(mayaAuth.cookiePair);
+    const jordan = await connectAuthedSocket(jordanAuth.cookiePair);
+
+    try {
+      // 1. Admin activity: create, deactivate, activate user notifies other Admins only
+      const targetUserRes = await request('/api/users', {
+        method: 'POST',
+        cookie: admin1Auth.cookiePair,
+        body: {
+          fullName: 'Socket User',
+          email: 'socketuser@pulseworks.ai',
+          password: 'Password123!',
+          role: 'Employee',
+        },
+      });
+      assert.equal(targetUserRes.status, 201);
+      const targetUserId = targetUserRes.data.id;
+
+      await waitForCondition(() =>
+        admin2.notifications.some((n) => n.type === 'admin.user_created')
+      );
+      assert.equal(
+        admin1.notifications.some((n) => n.type === 'admin.user_created'),
+        false
+      );
+      assert.equal(
+        maya.notifications.some((n) => n.type === 'admin.user_created'),
+        false
+      );
+
+      const targetUserLogin = await loginAs('socketuser@pulseworks.ai');
+      assert.equal(targetUserLogin.status, 200);
+      const targetSocket = await connectAuthedSocket(targetUserLogin.cookiePair);
+
+      // Deactivating disconnects target user socket & notifies other Admins
+      const deactRes = await request(`/api/users/${targetUserId}/status`, {
+        method: 'PATCH',
+        cookie: admin1Auth.cookiePair,
+        body: { isActive: false },
+      });
+      assert.equal(deactRes.status, 200);
+      assert.equal(deactRes.data.isActive, false);
+
+      await waitForCondition(() => !targetSocket.socket.connected);
+      await waitForCondition(() =>
+        admin2.notifications.some((n) => n.type === 'admin.user_deactivated')
+      );
+
+      assert.equal((await loginAs('socketuser@pulseworks.ai')).status, 403);
+
+      const reactRes = await request(`/api/users/${targetUserId}/status`, {
+        method: 'PATCH',
+        cookie: admin1Auth.cookiePair,
+        body: { isActive: true },
+      });
+      assert.equal(reactRes.status, 200);
+      await waitForCondition(() =>
+        admin2.notifications.some((n) => n.type === 'admin.user_activated')
+      );
+
+      // 2. Team activity: create team, add Maya, update team, remove Maya
+      const teamRes = await request('/api/teams', {
+        method: 'POST',
+        cookie: managerAuth.cookiePair,
+        body: {
+          name: 'Realtime Core',
+          description: 'Socket.IO feature team',
+        },
+      });
+      assert.equal(teamRes.status, 201);
+      const teamId = teamRes.data.id;
+
+      const addMemberRes = await request(`/api/teams/${teamId}/members`, {
+        method: 'POST',
+        cookie: managerAuth.cookiePair,
+        body: { userId: mayaAuth.data.user.id },
+      });
+      assert.equal(addMemberRes.status, 200);
+      await waitForCondition(() =>
+        maya.notifications.some((n) => n.type === 'team.member_added')
+      );
+
+      const updTeamRes = await request(`/api/teams/${teamId}`, {
+        method: 'PUT',
+        cookie: managerAuth.cookiePair,
+        body: { description: 'Updated realtime core description' },
+      });
+      assert.equal(updTeamRes.status, 200);
+      await waitForCondition(() =>
+        maya.notifications.some((n) => n.type === 'team.updated')
+      );
+
+      // 3. Project activity: create project tied to team + change status
+      const projRes = await request('/api/projects', {
+        method: 'POST',
+        cookie: managerAuth.cookiePair,
+        body: {
+          name: 'Realtime Rollout',
+          team: teamId,
+          status: 'Planning',
+        },
+      });
+      assert.equal(projRes.status, 201);
+      await waitForCondition(() =>
+        maya.notifications.some((n) => n.type === 'project.created')
+      );
+
+      const projStatusRes = await request(`/api/projects/${projRes.data.id}`, {
+        method: 'PUT',
+        cookie: managerAuth.cookiePair,
+        body: { status: 'Active' },
+      });
+      assert.equal(projStatusRes.status, 200);
+      await waitForCondition(() =>
+        maya.notifications.some((n) => n.type === 'project.status_changed')
+      );
+
+      // 4. Task & Comment activity: create/assign, change priority/dueDate/status, comment
+      const taskRes = await request('/api/tasks', {
+        method: 'POST',
+        cookie: managerAuth.cookiePair,
+        body: {
+          title: 'Verify Socket.IO alerts',
+          description: 'Test targeted rooms and notifications',
+          assignedEmployee: 'Maya Chen',
+          assignedTo: mayaAuth.data.user.id,
+          team: teamId,
+          project: projRes.data.id,
+          priority: 'Medium',
+          dueDate: '2026-12-28',
+          status: 'Not Started',
+        },
+      });
+      assert.equal(taskRes.status, 201);
+      const taskId = taskRes.data.id;
+
+      await waitForCondition(() =>
+        maya.notifications.some(
+          (n) => n.type === 'task.assigned' && n.targetTask === taskId
+        )
+      );
+      assert.equal(
+        jordan.notifications.some((n) => n.targetTask === taskId),
+        false
+      );
+
+      const prioRes = await request(`/api/tasks/${taskId}`, {
+        method: 'PUT',
+        cookie: managerAuth.cookiePair,
+        body: { priority: 'High', dueDate: '2026-12-30' },
+      });
+      assert.equal(prioRes.status, 200);
+      await waitForCondition(
+        () =>
+          maya.notifications.some(
+            (n) => n.type === 'task.priority_changed' && n.targetTask === taskId
+          ) &&
+          maya.notifications.some(
+            (n) => n.type === 'task.due_date_changed' && n.targetTask === taskId
+          )
+      );
+
+      // Maya updates progress & adds comment -> Manager notified live
+      const empStatusRes = await request(`/api/tasks/${taskId}`, {
+        method: 'PATCH',
+        cookie: mayaAuth.cookiePair,
+        body: { status: 'Processing' },
+      });
+      assert.equal(empStatusRes.status, 200);
+      await waitForCondition(() =>
+        manager.notifications.some(
+          (n) => n.type === 'task.status_changed' && n.targetTask === taskId
+        )
+      );
+
+      const commentRes = await request(`/api/tasks/${taskId}/comments`, {
+        method: 'POST',
+        cookie: mayaAuth.cookiePair,
+        body: { text: 'Socket.IO room delivery verified.' },
+      });
+      assert.equal(commentRes.status, 201);
+      assert.equal(commentRes.data.task.comments.length, 1);
+      await waitForCondition(() =>
+        manager.notifications.some(
+          (n) => n.type === 'task.comment_added' && n.targetTask === taskId
+        )
+      );
+
+      // Remove Maya from team -> Maya notified
+      const rmMemberRes = await request(
+        `/api/teams/${teamId}/members/${mayaAuth.data.user.id}`,
+        {
+          method: 'DELETE',
+          cookie: managerAuth.cookiePair,
+        }
+      );
+      assert.equal(rmMemberRes.status, 200);
+      await waitForCondition(() =>
+        maya.notifications.some((n) => n.type === 'team.member_removed')
+      );
+
+      // Verify deduplication: zero duplicate notification IDs on Maya or Admin2
+      const mayaIds = maya.notifications.map((n) => n.id);
+      assert.equal(mayaIds.length, new Set(mayaIds).size);
+      const admin2Ids = admin2.notifications.map((n) => n.id);
+      assert.equal(admin2Ids.length, new Set(admin2Ids).size);
+
+      // 5. Activity & Notification REST APIs + Read tracking
+      const actsRes = await request('/api/activities', { cookie: admin1Auth.cookiePair });
+      assert.equal(actsRes.status, 200);
+      assert.ok(actsRes.data.activities.length >= 8);
+
+      const mayaNotifRes = await request('/api/activities/notifications', {
+        cookie: mayaAuth.cookiePair,
+      });
+      assert.equal(mayaNotifRes.status, 200);
+      assert.ok(mayaNotifRes.data.unreadCount >= 1);
+
+      const firstNotifId = mayaNotifRes.data.notifications[0].id;
+      const markOne = await request(
+        `/api/activities/notifications/${firstNotifId}/read`,
+        {
+          method: 'PATCH',
+          cookie: mayaAuth.cookiePair,
+        }
+      );
+      assert.equal(markOne.status, 200);
+      assert.equal(markOne.data.notification.read, true);
+
+      const markAll = await request('/api/activities/notifications/read-all', {
+        method: 'PATCH',
+        cookie: mayaAuth.cookiePair,
+      });
+      assert.equal(markAll.status, 200);
+      assert.equal(markAll.data.unreadCount, 0);
+
+      // Clean up test user & task
+      await request(`/api/tasks/${taskId}`, {
+        method: 'DELETE',
+        cookie: admin1Auth.cookiePair,
+      });
+      await request(`/api/users/${targetUserId}`, {
+        method: 'DELETE',
+        cookie: admin1Auth.cookiePair,
+      });
+      await request(`/api/users/${admin2Auth.data.user.id}`, {
+        method: 'DELETE',
+        cookie: admin1Auth.cookiePair,
+      });
+    } finally {
+      for (const client of [admin1, admin2, manager, maya, jordan]) {
+        client.socket.disconnect();
+      }
+    }
   });
 });

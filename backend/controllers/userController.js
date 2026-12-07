@@ -1,16 +1,33 @@
 import mongoose from 'mongoose';
+import { disconnectUserSockets } from '../config/socketConfig.js';
 import User, { USER_ROLES, normalizeUserRole } from '../models/User.js';
+import {
+  emitRealtimeEvent,
+  recordAndBroadcastActivity,
+} from '../services/activityService.js';
 
 function sanitizeUser(user) {
   return {
-    id: user._id,
+    id: String(user._id),
     fullName: user.fullName,
     email: user.email,
     role: normalizeUserRole(user.role),
+    isActive: user.isActive !== false,
     profileImage: user.profileImage || { secure_url: '', public_id: '' },
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
+}
+
+async function getOtherAdminIds(excludeUserId) {
+  const admins = await User.find({
+    role: { $in: ['Admin', 'admin'] },
+    isActive: { $ne: false },
+    ...(excludeUserId ? { _id: { $ne: excludeUserId } } : {}),
+  })
+    .select('_id')
+    .lean();
+  return admins.map((a) => String(a._id));
 }
 
 export async function getAllUsers(_req, res, next) {
@@ -27,7 +44,7 @@ export async function getEmployees(_req, res, next) {
     const employees = await User.find({
       role: { $in: ['Employee', 'employee', 'member'] },
     })
-      .select('fullName email role profileImage createdAt updatedAt')
+      .select('fullName email role isActive profileImage createdAt updatedAt')
       .sort({ createdAt: 1 });
     return res.status(200).json(employees.map(sanitizeUser));
   } catch (err) {
@@ -67,7 +84,13 @@ export async function getUserById(req, res, next) {
 
 export async function createUser(req, res, next) {
   try {
-    const { fullName, email, password, role = 'Employee' } = req.body ?? {};
+    const {
+      fullName,
+      email,
+      password,
+      role = 'Employee',
+      isActive = true,
+    } = req.body ?? {};
     if (!fullName || !email || !password) {
       res.status(400);
       return next(new Error('Full name, email, and password are required.'));
@@ -91,9 +114,29 @@ export async function createUser(req, res, next) {
       email: normalizedEmail,
       password,
       role: normalizedRole,
+      isActive: Boolean(isActive),
     });
 
-    return res.status(201).json(sanitizeUser(user));
+    const sanitized = sanitizeUser(user);
+    const otherAdminIds = await getOtherAdminIds(req.user?._id);
+
+    if (req.user?._id) {
+      await recordAndBroadcastActivity({
+        app: req.app,
+        type: 'admin.user_created',
+        category: 'Admin',
+        message: `${req.user.fullName} created ${user.role} user ${user.fullName}.`,
+        performedBy: req.user._id,
+        performedByName: req.user.fullName,
+        targetUser: user._id,
+        targetUsers: otherAdminIds,
+        rooms: otherAdminIds.length > 0 ? ['role:Admin'] : [],
+      });
+    }
+
+    emitRealtimeEvent(req.app, ['role:Admin'], 'user:created', sanitized);
+
+    return res.status(201).json(sanitized);
   } catch (err) {
     return next(err);
   }
@@ -112,7 +155,8 @@ export async function updateUser(req, res, next) {
       return next(new Error('User not found.'));
     }
 
-    const { fullName, email, role } = req.body ?? {};
+    const previousIsActive = user.isActive !== false;
+    const { fullName, email, role, isActive } = req.body ?? {};
     if (fullName !== undefined) user.fullName = String(fullName).trim();
     if (email !== undefined) user.email = String(email).trim().toLowerCase();
     if (role !== undefined) {
@@ -123,9 +167,113 @@ export async function updateUser(req, res, next) {
       }
       user.role = normalizedRole;
     }
+    if (isActive !== undefined) {
+      if (String(user._id) === String(req.user?._id) && !isActive) {
+        res.status(400);
+        return next(new Error('Admins cannot deactivate their own account.'));
+      }
+      user.isActive = Boolean(isActive);
+    }
 
     const updated = await user.save();
-    return res.status(200).json(sanitizeUser(updated));
+    const sanitized = sanitizeUser(updated);
+    const nextIsActive = updated.isActive !== false;
+
+    if (!nextIsActive) {
+      disconnectUserSockets(
+        req.app.get('io'),
+        updated._id,
+        'Your account was deactivated by an Admin.'
+      );
+    }
+
+    if (req.user?._id) {
+      const otherAdminIds = await getOtherAdminIds(req.user._id);
+      const statusChanged = isActive !== undefined && nextIsActive !== previousIsActive;
+      const type = statusChanged
+        ? nextIsActive
+          ? 'admin.user_activated'
+          : 'admin.user_deactivated'
+        : 'admin.user_updated';
+      const actionText = statusChanged
+        ? nextIsActive
+          ? 'activated'
+          : 'deactivated'
+        : 'updated';
+
+      await recordAndBroadcastActivity({
+        app: req.app,
+        type,
+        category: 'Admin',
+        message: `${req.user.fullName} ${actionText} user ${updated.fullName} (${updated.role}).`,
+        performedBy: req.user._id,
+        performedByName: req.user.fullName,
+        targetUser: updated._id,
+        targetUsers: otherAdminIds,
+        rooms: otherAdminIds.length > 0 ? ['role:Admin'] : [],
+      });
+    }
+
+    emitRealtimeEvent(req.app, ['role:Admin'], 'user:updated', sanitized);
+
+    return res.status(200).json(sanitized);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateUserStatus(req, res, next) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(400);
+    return next(new Error('Invalid user identifier.'));
+  }
+
+  const { isActive } = req.body ?? {};
+  if (typeof isActive !== 'boolean') {
+    res.status(400);
+    return next(new Error('Boolean isActive status is required.'));
+  }
+
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      res.status(404);
+      return next(new Error('User not found.'));
+    }
+
+    if (String(user._id) === String(req.user?._id) && !isActive) {
+      res.status(400);
+      return next(new Error('Admins cannot deactivate their own account.'));
+    }
+
+    user.isActive = isActive;
+    const updated = await user.save();
+    const sanitized = sanitizeUser(updated);
+
+    if (!isActive) {
+      disconnectUserSockets(
+        req.app.get('io'),
+        updated._id,
+        'Your account was deactivated by an Admin.'
+      );
+    }
+
+    const otherAdminIds = await getOtherAdminIds(req.user?._id);
+    await recordAndBroadcastActivity({
+      app: req.app,
+      type: isActive ? 'admin.user_activated' : 'admin.user_deactivated',
+      category: 'Admin',
+      message: `${req.user.fullName} ${isActive ? 'activated' : 'deactivated'} user ${updated.fullName}.`,
+      performedBy: req.user._id,
+      performedByName: req.user.fullName,
+      targetUser: updated._id,
+      targetUsers: otherAdminIds,
+      rooms: otherAdminIds.length > 0 ? ['role:Admin'] : [],
+    });
+
+    emitRealtimeEvent(req.app, ['role:Admin'], 'user:updated', sanitized);
+
+    return res.status(200).json(sanitized);
   } catch (err) {
     return next(err);
   }
@@ -143,6 +291,8 @@ export async function deleteUser(req, res, next) {
       res.status(404);
       return next(new Error('User not found.'));
     }
+    disconnectUserSockets(req.app.get('io'), deleted._id, 'Your account was removed.');
+    emitRealtimeEvent(req.app, ['role:Admin'], 'user:deleted', { id: req.params.id });
     return res.status(200).json({ message: 'User deleted.', id: req.params.id });
   } catch (err) {
     return next(err);

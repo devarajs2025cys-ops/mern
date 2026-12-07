@@ -12,6 +12,7 @@ function sanitizeUser(user) {
     fullName: user.fullName,
     email: user.email,
     role: normalizeUserRole(user.role),
+    isActive: user.isActive !== false,
     profileImage: user.profileImage || { secure_url: '', public_id: '' },
     createdAt: user.createdAt,
   };
@@ -85,6 +86,11 @@ export async function login(req, res, next) {
     if (!user || !(await user.matchPassword(password))) {
       res.status(401);
       return next(new Error('Invalid email or password.'));
+    }
+
+    if (user.isActive === false) {
+      res.status(403);
+      return next(new Error('Account is deactivated. Contact an administrator.'));
     }
 
     user.role = normalizeUserRole(user.role);
