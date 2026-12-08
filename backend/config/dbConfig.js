@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import process, { env } from 'node:process';
+import logger from './logger.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(__dirname, '..');
@@ -66,5 +67,5 @@ export async function disconnectDB() {
 }
 
 process.on('unhandledRejection', (err) => {
-  console.error('Unhandled database error:', err?.message || err);
+  logger.error('Unhandled database error:', err);
 });

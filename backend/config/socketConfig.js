@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
 import corsConfig from './corsConfig.js';
 import { AUTH_COOKIE_NAME, getJwtSecret } from './cookieConfig.js';
+import logger from './logger.js';
 import Project from '../models/Project.js';
 import Team from '../models/Team.js';
 import User, { normalizeUserRole } from '../models/User.js';
@@ -86,13 +87,30 @@ export function initSocketIO(httpServer, app) {
   });
 
   io.on('connection', async (socket) => {
+    const userId = String(socket.user._id);
+    logger.info('Socket connected', { userId, socketId: socket.id });
+    socket.onAny((eventName) => {
+      logger.info('Socket event received', { eventName, userId, socketId: socket.id });
+    });
+    socket.onAnyOutgoing((eventName) => {
+      logger.info('Socket event sent', { eventName, userId, socketId: socket.id });
+    });
+    socket.on('disconnect', (reason) => {
+      logger.info('Socket disconnected', { reason, userId, socketId: socket.id });
+    });
+
     try {
       await joinUserWorkspaceRooms(socket, socket.user);
       socket.emit('socket:ready', {
-        userId: String(socket.user._id),
+        userId,
         role: socket.user.role,
       });
-    } catch {
+    } catch (error) {
+      logger.error('Failed to join socket workspace rooms', {
+        error: error.message,
+        userId,
+        socketId: socket.id,
+      });
       socket.disconnect(true);
     }
   });

@@ -1,5 +1,6 @@
 import { env } from 'node:process';
 import { GoogleGenAI } from '@google/genai';
+import logger from '../config/logger.js';
 
 export async function summarizeTask(req, res, next) {
   const prompt = req.body?.prompt;
@@ -52,7 +53,7 @@ ${sanitizedPrompt}`;
       response: response.text.trim(),
     });
   } catch (error) {
-    console.error('Gemini Error:', error.message);
+    logger.error('Gemini Error:', error);
     res.status(502);
     return next(new Error('Failed to generate task summary.'));
   }

@@ -4,6 +4,7 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import corsConfig from './config/corsConfig.js';
 import helmetConfig from './config/helmetConfig.js';
+import logger from './config/logger.js';
 import { UPLOAD_DIRECTORY } from './config/uploadConfig.js';
 import { sanitizeInput } from './middleware/sanitizeMiddleware.js';
 import authRoutes from './routes/authRoutes.js';
@@ -17,6 +18,21 @@ import projectRoutes from './routes/projectRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 
 const app = express();
+
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  const requestPath = req.originalUrl.split('?')[0];
+  res.on('finish', () => {
+    logger.info('HTTP request completed', {
+      method: req.method,
+      path: requestPath,
+      statusCode: res.statusCode,
+      durationMs: Date.now() - startedAt,
+      userId: req.user?._id ? String(req.user._id) : undefined,
+    });
+  });
+  next();
+});
 
 app.use(helmetConfig);
 app.use(cors(corsConfig));
