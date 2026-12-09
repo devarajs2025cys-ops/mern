@@ -18,6 +18,7 @@ import projectRoutes from './routes/projectRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use((req, res, next) => {
   const startedAt = Date.now();

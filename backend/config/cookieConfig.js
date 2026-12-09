@@ -21,10 +21,18 @@ export function signAuthToken(user) {
  */
 export function getAuthCookieOptions({ clear = false } = {}) {
   const isProduction = env.NODE_ENV === 'production';
+  const sameSite = (
+    env.COOKIE_SAME_SITE || (isProduction ? 'strict' : 'lax')
+  )
+    .trim()
+    .toLowerCase();
+  const secure =
+    isProduction || env.COOKIE_SECURE === 'true' || sameSite === 'none';
+
   const options = {
     httpOnly: true,
-    secure: isProduction || env.COOKIE_SECURE === 'true',
-    sameSite: env.COOKIE_SAME_SITE || (isProduction ? 'strict' : 'lax'),
+    secure,
+    sameSite,
     path: '/',
   };
 
