@@ -119,6 +119,16 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
     assert.equal(res.headers.get('access-control-allow-origin'), 'http://localhost:5173');
     const data = await res.json();
     assert.equal(data.database, 'connected');
+
+    const vercelRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://pulsework-snowy.vercel.app' },
+    });
+    assert.equal(vercelRes.status, 200);
+    assert.equal(vercelRes.headers.get('access-control-allow-credentials'), 'true');
+    assert.equal(
+      vercelRes.headers.get('access-control-allow-origin'),
+      'https://pulsework-snowy.vercel.app'
+    );
   });
 
   it('stores JWT securely in HttpOnly cookies, enforces valid/invalid/missing cookies, and clears on logout', async () => {
