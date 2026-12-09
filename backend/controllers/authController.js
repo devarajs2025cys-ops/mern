@@ -2,6 +2,7 @@ import {
   AUTH_COOKIE_NAME,
   getAuthCookieOptions,
   signAuthToken,
+  signSocketToken,
 } from '../config/cookieConfig.js';
 import cloudinaryDefault from '../config/cloudinaryConfig.js';
 import User, { USER_ROLES, normalizeUserRole } from '../models/User.js';
@@ -197,6 +198,10 @@ export async function logout(_req, res) {
 
 export async function getMe(req, res) {
   return res.status(200).json({ user: sanitizeUser(req.user) });
+}
+
+export async function getSocketToken(req, res) {
+  return res.status(200).json({ socketToken: signSocketToken(req.user) });
 }
 
 export async function updateProfile(req, res, next) {

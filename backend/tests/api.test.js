@@ -1471,4 +1471,182 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
     await request(`/api/tasks/${reviewTaskId}`, { method: 'DELETE', cookie: adminCookie });
     await request(`/api/tasks/${doneTaskId}`, { method: 'DELETE', cookie: adminCookie });
   });
+
+  it('rejects duplicate registrations and malformed identifiers, and deactivates users without deleting their account', async () => {
+    const adminAuth = await loginAs('priya@pulseworks.ai');
+    const mayaAuth = await loginAs('maya@pulseworks.ai');
+    assert.equal(adminAuth.status, 200);
+    assert.equal(mayaAuth.status, 200);
+
+    const duplicate = await request('/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Duplicate Maya',
+        email: 'maya@pulseworks.ai',
+        password: 'Password123!',
+      },
+    });
+    assert.equal(duplicate.status, 409);
+    assert.match(duplicate.data.message, /already exists/i);
+
+    const shortPassword = await request('/api/auth/profile', {
+      method: 'PUT',
+      cookie: mayaAuth.cookiePair,
+      body: { password: '123' },
+    });
+    assert.equal(shortPassword.status, 400);
+    assert.match(shortPassword.data.message, /at least 6 characters/i);
+
+    const malformedTask = await request('/api/tasks/not-an-object-id', {
+      cookie: mayaAuth.cookiePair,
+    });
+    assert.equal(malformedTask.status, 400);
+    assert.match(malformedTask.data.message, /invalid task identifier/i);
+
+    const unknownRoute = await request('/api/does-not-exist', {
+      cookie: adminAuth.cookiePair,
+    });
+    assert.equal(unknownRoute.status, 404);
+
+    const deactivated = await request(
+      `/api/users/${mayaAuth.data.user.id}/status`,
+      {
+        method: 'PATCH',
+        cookie: adminAuth.cookiePair,
+        body: { isActive: false },
+      }
+    );
+    assert.equal(deactivated.status, 200);
+    assert.equal(deactivated.data.isActive, false);
+
+    const inactiveLogin = await loginAs('maya@pulseworks.ai');
+    assert.equal(inactiveLogin.status, 403);
+    assert.match(inactiveLogin.data.message, /deactivated/i);
+
+    const reactivated = await request(
+      `/api/users/${mayaAuth.data.user.id}/status`,
+      {
+        method: 'PATCH',
+        cookie: adminAuth.cookiePair,
+        body: { isActive: true },
+      }
+    );
+    assert.equal(reactivated.status, 200);
+    assert.equal(reactivated.data.isActive, true);
+    assert.equal((await loginAs('maya@pulseworks.ai')).status, 200);
+  });
+
+  it('adds and exposes task comments and notification read state', async () => {
+    const managerAuth = await loginAs('alex@pulseworks.ai');
+    const mayaAuth = await loginAs('maya@pulseworks.ai');
+    assert.equal(managerAuth.status, 200);
+    assert.equal(mayaAuth.status, 200);
+
+    const task = await request('/api/tasks', {
+      method: 'POST',
+      cookie: managerAuth.cookiePair,
+      body: {
+        title: 'Comment and notification test',
+        description: 'Exercise comments and notification read APIs',
+        assignedTo: mayaAuth.data.user.id,
+        assignedEmployee: 'Maya Chen',
+        priority: 'Medium',
+        dueDate: '2026-12-29',
+        status: 'Pending',
+      },
+    });
+    assert.equal(task.status, 201);
+
+    const emptyComment = await request(`/api/tasks/${task.data.id}/comments`, {
+      method: 'POST',
+      cookie: mayaAuth.cookiePair,
+      body: { text: '   ' },
+    });
+    assert.equal(emptyComment.status, 400);
+
+    const comment = await request(`/api/tasks/${task.data.id}/comments`, {
+      method: 'POST',
+      cookie: mayaAuth.cookiePair,
+      body: { text: 'Implementation completed and ready for review.' },
+    });
+    assert.equal(comment.status, 201);
+    assert.equal(comment.data.comment.text, 'Implementation completed and ready for review.');
+    assert.equal(comment.data.comment.authorName, 'Maya Chen');
+
+    const managerNotifications = await request('/api/notifications/notifications', {
+      cookie: managerAuth.cookiePair,
+    });
+    assert.equal(managerNotifications.status, 200);
+    assert.ok(
+      managerNotifications.data.notifications.some(
+        (notification) => notification.message.includes('Maya Chen commented')
+      )
+    );
+
+    const unreadNotification = managerNotifications.data.notifications.find(
+      (notification) => notification.message.includes('Maya Chen commented')
+    );
+    if (unreadNotification) {
+      const marked = await request(
+        `/api/notifications/notifications/${unreadNotification.id}/read`,
+        {
+          method: 'PATCH',
+          cookie: managerAuth.cookiePair,
+        }
+      );
+      assert.equal(marked.status, 200);
+      assert.equal(marked.data.notification.read, true);
+    }
+
+    const markAll = await request('/api/notifications/notifications/read-all', {
+      method: 'PATCH',
+      cookie: managerAuth.cookiePair,
+    });
+    assert.equal(markAll.status, 200);
+    assert.equal(markAll.data.unreadCount, 0);
+
+    const cleaned = await request(`/api/tasks/${task.data.id}`, {
+      method: 'DELETE',
+      cookie: (await loginAs('priya@pulseworks.ai')).cookiePair,
+    });
+    assert.equal(cleaned.status, 200);
+  });
+
+  it('issues scoped short-lived socket tokens via HttpOnly cookie auth for cross-origin Socket.IO connections', async () => {
+    assert.equal((await request('/api/auth/socket-token')).status, 401);
+
+    const mayaAuth = await loginAs('maya@pulseworks.ai');
+    assert.equal(mayaAuth.status, 200);
+
+    const tokenRes = await request('/api/auth/socket-token', {
+      cookie: mayaAuth.cookiePair,
+    });
+    assert.equal(tokenRes.status, 200);
+    assert.ok(typeof tokenRes.data.socketToken === 'string' && tokenRes.data.socketToken.length > 20);
+
+    // Socket token cannot be used to call REST routes
+    const restAttempt = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${tokenRes.data.socketToken}` },
+    });
+    assert.equal(restAttempt.status, 401);
+
+    // Socket token authenticates Socket.IO handshake cleanly without cookies
+    const readyPayload = await new Promise((resolve, reject) => {
+      const socket = createSocketClient(baseUrl, {
+        transports: ['websocket'],
+        reconnection: false,
+        auth: { token: tokenRes.data.socketToken },
+      });
+      socket.once('socket:ready', (payload) => {
+        socket.disconnect();
+        resolve(payload);
+      });
+      socket.once('connect_error', (err) => {
+        socket.disconnect();
+        reject(err);
+      });
+    });
+
+    assert.equal(readyPayload.role, 'Employee');
+  });
 });

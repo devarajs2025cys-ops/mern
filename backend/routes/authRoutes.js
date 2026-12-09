@@ -2,6 +2,7 @@ import express from 'express';
 import {
   deleteProfileImage,
   getMe,
+  getSocketToken,
   getUsers,
   login,
   logout,
@@ -20,6 +21,7 @@ authRouter.post('/register', authRateLimiter, register);
 authRouter.post('/login', authRateLimiter, login);
 authRouter.post('/logout', logout);
 authRouter.get('/me', protect, getMe);
+authRouter.get('/socket-token', protect, getSocketToken);
 authRouter.put('/profile', protect, updateProfile);
 authRouter.post(
   '/profile/image',

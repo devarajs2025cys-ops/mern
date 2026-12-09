@@ -26,6 +26,10 @@ export async function protect(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, getJwtSecret());
+    if (decoded.purpose && decoded.purpose !== 'auth') {
+      res.status(401);
+      return next(new Error('Not authorized: invalid token scope.'));
+    }
     const user = await User.findById(decoded.id);
     if (!user) {
       res.status(401);

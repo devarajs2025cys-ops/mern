@@ -16,6 +16,14 @@ export function signAuthToken(user) {
   );
 }
 
+export function signSocketToken(user) {
+  return jwt.sign(
+    { id: String(user._id), role: user.role, purpose: 'socket' },
+    getJwtSecret(),
+    { expiresIn: '5m' }
+  );
+}
+
 /**
  * Shared cookie options for res.cookie() and res.clearCookie() so attributes always match.
  */

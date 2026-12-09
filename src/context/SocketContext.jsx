@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   fetchActivities,
   fetchNotifications,
+  fetchSocketToken,
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/lib/api';
@@ -97,10 +98,28 @@ export function SocketProvider({ children }) {
       });
 
     const socketUrl = import.meta.env.VITE_SOCKET_URL || '/';
+    let isCrossOriginSocket = false;
+    if (/^https?:\/\//i.test(socketUrl)) {
+      try {
+        isCrossOriginSocket = new URL(socketUrl).origin !== window.location.origin;
+      } catch {
+        isCrossOriginSocket = false;
+      }
+    }
+
     const socket = io(socketUrl, {
       withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 5,
+      ...(isCrossOriginSocket
+        ? {
+            auth: (cb) => {
+              fetchSocketToken()
+                .then((data) => cb({ token: data?.socketToken || '' }))
+                .catch(() => cb({}));
+            },
+          }
+        : {}),
     });
     socketRef.current = socket;
 

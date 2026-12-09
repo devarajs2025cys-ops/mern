@@ -138,6 +138,11 @@ export async function fetchMe() {
   return response.data;
 }
 
+export async function fetchSocketToken() {
+  const response = await apiClient.get('/auth/socket-token');
+  return response.data;
+}
+
 export async function updateUserProfile(payload) {
   const response = await apiClient.put('/auth/profile', payload);
   return response.data;
