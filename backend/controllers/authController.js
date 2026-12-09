@@ -6,6 +6,9 @@ import {
 import cloudinaryDefault from '../config/cloudinaryConfig.js';
 import User, { USER_ROLES, normalizeUserRole } from '../models/User.js';
 
+const MAX_FAILED_LOGIN_ATTEMPTS = 3;
+const LOGIN_LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+
 function sanitizeUser(user) {
   return {
     id: user._id,
@@ -16,6 +19,34 @@ function sanitizeUser(user) {
     profileImage: user.profileImage || { secure_url: '', public_id: '' },
     createdAt: user.createdAt,
   };
+}
+
+async function recordFailedLogin(userId) {
+  const lockUntil = new Date(Date.now() + LOGIN_LOCKOUT_DURATION_MS);
+  return User.findByIdAndUpdate(
+    userId,
+    [
+      {
+        $set: {
+          failedLoginAttempts: {
+            $add: [{ $ifNull: ['$failedLoginAttempts', 0] }, 1],
+          },
+        },
+      },
+      {
+        $set: {
+          lockUntil: {
+            $cond: [
+              { $gte: ['$failedLoginAttempts', MAX_FAILED_LOGIN_ATTEMPTS] },
+              lockUntil,
+              '$lockUntil',
+            ],
+          },
+        },
+      },
+    ],
+    { returnDocument: 'after', updatePipeline: true }
+  ).select('+failedLoginAttempts +lockUntil');
 }
 
 function uploadBufferToCloudinary(cloudinaryClient, buffer) {
@@ -82,8 +113,40 @@ export async function login(req, res, next) {
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    const user = await User.findOne({ email: normalizedEmail }).select('+password');
-    if (!user || !(await user.matchPassword(password))) {
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+password +failedLoginAttempts +lockUntil'
+    );
+    if (!user) {
+      res.status(401);
+      return next(new Error('Invalid email or password.'));
+    }
+
+    const now = new Date();
+    if (user.lockUntil > now) {
+      res.status(423);
+      return next(
+        new Error('Account temporarily locked due to too many failed login attempts. Try again in 15 minutes.')
+      );
+    }
+
+    if (user.lockUntil && user.lockUntil <= now) {
+      await User.updateOne(
+        { _id: user._id, lockUntil: { $lte: now } },
+        { $set: { failedLoginAttempts: 0 }, $unset: { lockUntil: 1 } }
+      );
+      user.failedLoginAttempts = 0;
+      user.lockUntil = undefined;
+    }
+
+    if (!(await user.matchPassword(password))) {
+      const updatedUser = await recordFailedLogin(user._id);
+      if (updatedUser?.failedLoginAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+        res.status(423);
+        return next(
+          new Error('Account temporarily locked due to too many failed login attempts. Try again in 15 minutes.')
+        );
+      }
+
       res.status(401);
       return next(new Error('Invalid email or password.'));
     }
@@ -107,6 +170,13 @@ export async function login(req, res, next) {
           new Error(`Role mismatch: this account is registered as ${user.role}.`)
         );
       }
+    }
+
+    if (user.failedLoginAttempts > 0 || user.lockUntil) {
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { failedLoginAttempts: 0 }, $unset: { lockUntil: 1 } }
+      );
     }
 
     res.cookie(AUTH_COOKIE_NAME, signAuthToken(user), getAuthCookieOptions());

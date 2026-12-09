@@ -52,6 +52,15 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
+    lockUntil: {
+      type: Date,
+      select: false,
+    },
     profileImage: {
       secure_url: { type: String, default: '' },
       public_id: { type: String, default: '' },

@@ -11,6 +11,7 @@ import { AUTH_COOKIE_NAME } from '../config/cookieConfig.js';
 import { initSocketIO } from '../config/socketConfig.js';
 import { UPLOAD_DIRECTORY } from '../config/uploadConfig.js';
 import { seedDatabase } from '../data/seedData.js';
+import User from '../models/User.js';
 
 let mongod;
 let server;
@@ -232,6 +233,38 @@ describe('PulseWorks-AI MongoDB API (HttpOnly Cookie Auth + RBAC)', () => {
 
     // Without cookie after logout -> 401
     assert.equal((await request('/api/auth/me')).status, 401);
+  });
+
+  it('locks an account for 15 minutes after three failed passwords and resets after successful login', async () => {
+    const email = 'login-lockout@pulseworks.ai';
+    const registration = await request('/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Login Lockout',
+        email,
+        password: 'Password123!',
+      },
+    });
+    assert.equal(registration.status, 201);
+
+    const firstFailure = await loginAs(email, 'WrongPassword!');
+    assert.equal(firstFailure.status, 401, JSON.stringify(firstFailure.data));
+    assert.equal((await loginAs(email, 'WrongPassword!')).status, 401);
+
+    const thirdFailure = await loginAs(email, 'WrongPassword!');
+    assert.equal(thirdFailure.status, 423);
+    assert.match(thirdFailure.data.message, /temporarily locked/i);
+    assert.equal((await loginAs(email, 'Password123!')).status, 423);
+
+    await User.updateOne(
+      { email },
+      { $set: { lockUntil: new Date(Date.now() - 1000) } }
+    );
+    assert.equal((await loginAs(email, 'Password123!')).status, 200);
+
+    assert.equal((await loginAs(email, 'WrongPassword!')).status, 401);
+    assert.equal((await loginAs(email, 'WrongPassword!')).status, 401);
+    assert.equal((await loginAs(email, 'WrongPassword!')).status, 423);
   });
 
   it('enforces RBAC across Admin, Manager, and Employee roles on /api/users and /api/tasks', async () => {
